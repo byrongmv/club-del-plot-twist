@@ -39,7 +39,7 @@ function WorldCard({
 
 export default function NextWorldSection() {
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col rounded-card border border-line bg-surface p-6">
       <h2 className="font-display text-xl text-cream">
         Elige tu próximo mundo<sup className="text-xs text-gold">✦</sup>
       </h2>
