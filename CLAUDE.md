@@ -217,22 +217,19 @@ automáticamente, en vez de subirla a mano.
 ## 3. FASE 2 — Funcionalidad y arquitectura
 
 ### 3.1 Roles
-- **Administradora:** único rol que publica reseñas. Se crea **manualmente vía SQL** en Supabase.
-- **Usuario registrado:** comenta, califica película y califica reseña.
-- **Visitante anónimo:** lee, descarga la reseña como imagen, copia el link. Sin cuenta no comenta ni califica.
+
+🔴 **NO hay registro de usuarios.** Solo la administradora tiene cuenta.
+
+- **Administradora:** única cuenta del sistema. Publica reseñas, oculta comentarios.
+  Se crea manualmente vía SQL en Supabase.
+- **Visitante anónimo:** lee, descarga la reseña como imagen, copia el link,
+  **comenta eligiendo un alias**, y califica película y reseña. Sin cuenta, sin correo,
+  sin contraseña.
 
 ### 3.2 Modelo de datos
 
 ```sql
--- Perfiles públicos. NO contiene el rol (ver tabla admins).
-profiles
-  id            uuid PK  -- = auth.users.id
-  alias         text
-  avatar_url    text
-  created_at    timestamptz
-
--- 🔒 CORREGIDO: el rol vive aquí, aislado.
--- Sin políticas RLS de INSERT/UPDATE/DELETE para nadie.
+-- 🔒 Única cuenta del sistema. Sin políticas de escritura para nadie.
 -- Solo se escribe desde el SQL Editor de Supabase.
 admins
   user_id       uuid PK  -- FK -> auth.users.id
@@ -241,46 +238,55 @@ admins
 reviews
   id                uuid PK
   slug              text UNIQUE
-  admin_id          uuid FK -> profiles.id
+  admin_id          uuid FK -> admins.user_id
   display_name      text            -- alias o nombre real, elegido por reseña
   media_type        text ('libro' | 'pelicula')
   title             text
   cover_image_url   text
   admin_rating      int CHECK (1-5)
   review_text       text            -- sin límite de caracteres
-  status            text ('draft' | 'published')  -- 🆕 evita publicación accidental
+  status            text ('draft' | 'published')
   published_at      timestamptz NULL
   created_at        timestamptz
   updated_at        timestamptz
 
+-- 🆕 Sin user_id: los votos son anónimos.
 ratings
   id            uuid PK
   review_id     uuid FK -> reviews.id ON DELETE CASCADE
-  user_id       uuid FK -> profiles.id
   target_type   text ('pelicula' | 'resena')
   score         int CHECK (1-5)
+  voter_token   text     -- UUID generado en el navegador y guardado en localStorage
+  ip_hash       text     -- SHA-256 de (IP + salt del servidor). NO reversible
   created_at    timestamptz
   updated_at    timestamptz
-  UNIQUE (review_id, user_id, target_type)
+  UNIQUE (review_id, voter_token, target_type)
 
+-- 🆕 Sin user_id: alias libre elegido por el visitante.
 comments
   id            uuid PK
   review_id     uuid FK -> reviews.id ON DELETE CASCADE
-  user_id       uuid FK -> profiles.id
-  content       text CHECK (length between 1 and 2000)
-  is_hidden     boolean DEFAULT false   -- 🆕 moderación (soft delete por la admin)
+  alias         text CHECK (length between 2 and 30)
+  content       text CHECK (length between 1 and 2000)  -- SOLO TEXTO
+  is_hidden     boolean DEFAULT false   -- moderación manual de la administradora
+  ip_hash       text     -- antispam. NO reversible
   created_at    timestamptz
 ```
 
-🆕 **Vista de agregados** para no recalcular promedios en cada request:
-```sql
-review_stats (VIEW)
-  review_id, avg_movie_rating, count_movie_ratings,
-  avg_review_rating, count_review_ratings, comment_count
-```
+**Vista de agregados** `review_stats`: review_id, avg_movie_rating, count_movie_ratings,
+avg_review_rating, count_review_ratings, comment_count.
 
-🆕 **Slug:** generar con slugify (sin acentos, minúsculas, guiones) + sufijo corto aleatorio
-si ya existe. Nunca derivarlo solo del título.
+**Slug:** slugify (sin acentos, minúsculas, guiones) + sufijo corto aleatorio si ya existe.
+
+⚠️ **Limitación aceptada del voto anónimo:** `voter_token` vive en localStorage y se pierde
+al limpiar el navegador; `ip_hash` no sirve como identificador fiable porque los operadores
+móviles en Ecuador comparten IP entre miles de usuarios (CGNAT). **No se puede garantizar
+un voto por persona.** Frena el doble clic accidental, no a alguien decidido. Las
+calificaciones son orientativas, no datos exactos — no construir funcionalidad que dependa
+de su precisión.
+
+⚠️ **El alias no es identidad.** Dos visitantes pueden usar el mismo alias. No usarlo nunca
+como clave ni para atribuir historial.
 
 ### 3.3 Flujo de publicación (solo admin)
 1. Login → dashboard admin (**protegido en servidor**, no solo ocultando UI)
@@ -290,11 +296,14 @@ si ya existe. Nunca derivarlo solo del título.
 5. Guarda como `draft` → previsualiza → **Publicar** cambia `status` y setea `published_at`
 6. En la página pública: **Descargar como imagen** y **Copiar link**
 
-### 3.4 Flujo de interacción
-- Cualquiera (sin login): leer, descargar PNG, copiar link.
-- Logueado: comentar, calificar película, calificar reseña. Los ratings son **upsert** — repetir
-  actualiza el voto, no lo duplica (garantizado por el UNIQUE).
-- Admin: puede ocultar comentarios (`is_hidden = true`).
+### 3.4 Flujo de interacción (visitantes anónimos)
+
+- **Leer, descargar PNG, copiar link:** sin ninguna barrera.
+- **Calificar:** elige 1-5 estrellas para la película y/o para la reseña. Se guarda con el
+  `voter_token` del navegador. Si ya votó, actualiza su voto (upsert).
+- **Comentar:** escribe alias + texto, resuelve el CAPTCHA, envía. Si el filtro de
+  moderación da positivo, se rechaza y **se le devuelve su texto** con un mensaje claro.
+- **Admin:** puede ocultar cualquier comentario (`is_hidden = true`).
 
 ### 3.5 Descarga como imagen
 `html-to-image` sobre el nodo DOM de la tarjeta ya renderizada. Sin backend.
@@ -306,6 +315,178 @@ si ya existe. Nunca derivarlo solo del título.
 - Ver sección 4.4: el CSP debe permitir `data:` en `img-src`.
 
 ---
+
+### 3.6 Decisiones de producto confirmadas
+
+| Decisión | Valor |
+|---|---|
+| Naturaleza del proyecto | **Personal** (de la administradora), no institucional |
+| Cuentas de lectores | **NO existen.** Solo la administradora tiene cuenta |
+| Identidad al comentar | **Alias libre**, escrito en el momento. Sin verificación |
+| Comentarios | **Solo texto.** Sin imágenes, archivos ni enlaces |
+| Moderación | Motor de reglas con **bloqueo directo**. Sin cola de revisión |
+| Alcance del filtro | **Solo comentarios.** NO aplica al texto de la administradora |
+
+⚠️ **Comentarios solo texto es una decisión de seguridad deliberada.** Elimina: subida de
+archivos maliciosos, abuso de almacenamiento, contenido ilegal alojado y moderación de
+imágenes. No añadir subida de imágenes sin reevaluar todo esto.
+
+#### Elementos de diseno reconvertidos
+Tres piezas asumian cuentas de usuario. Resueltas asi:
+- **"Mi Club"** -> pagina `/mi-club`, perfil publico de Meli (3.9)
+- **"Unete al club"** -> pagina `/unete` con enlaces a redes sociales (3.9)
+- **"Actividad del club"** -> sigue valido: muestra alias de comentarios recientes,
+  no usuarios registrados
+
+### 3.7 Moderación de comentarios
+
+🔴 **Moderación ≠ seguridad.** Un filtro de palabras no protege contra SQLi, XSS ni acceso
+no autorizado a la base de datos (ver §4.2 y §4.5). Son problemas distintos.
+
+**Motor de reglas en el servidor**, en `src/lib/moderation.ts`.
+🔴 **Se ejecuta SOLO sobre comentarios de visitantes.** El texto de la reseña que escribe
+la administradora NO pasa por el filtro — puede necesitar citar lenguaje fuerte
+legítimamente (p. ej. una reseña de *El club de la pelea*).
+
+**Capa 1 — Normalización previa** (sin esto el filtro es trivial de evadir):
+- minúsculas
+- quitar tildes y diacríticos
+- leetspeak: `3→e`, `0→o`, `1→i`/`l`, `4→a`, `@→a`, `$→s`, `5→s`
+- colapsar repetidos (`hoooola` → `hola`)
+- colapsar separadores intercalados (`t-o-n-t-o` → `tonto`)
+
+**Capa 2 — Coincidencia por palabra completa**, nunca por subcadena, para evitar falsos
+positivos con palabras inocentes que contienen otra dentro.
+
+**Capa 3 — Bloqueo directo.** El comentario NO se guarda. Se devuelve un error al cliente.
+
+⚠️ **UX obligatoria en el rechazo:** el texto que escribió el usuario debe conservarse en
+el formulario junto a un mensaje claro. Si se borra, alguien que escribió tres párrafos y
+cayó en un falso positivo lo pierde todo. El bloqueo es duro, la experiencia no.
+
+**Heurísticas adicionales:** URLs (no permitidas), exceso de mayúsculas, comentario
+repetido idéntico, longitud fuera de rango.
+
+**Última capa siempre humana:** la administradora puede ocultar cualquier comentario ya
+publicado (`is_hidden`).
+
+**Descartado:** moderación con IA de terceros — latencia por comentario, costo variable y
+una transferencia internacional de datos adicional que declarar.
+
+### 3.7b Antispam 🔴 CRÍTICO SIN CUENTAS
+
+Sin registro no hay cuenta que bloquear, así que estas defensas dejan de ser opcionales:
+
+| Medida | Detalle |
+|---|---|
+| **CAPTCHA** | Cloudflare Turnstile — gratuito y sin rastreo de usuarios |
+| **Rate limiting por IP** | Comentarios: máx. 3/min y 20/hora por IP |
+| **Campo trampa (honeypot)** | Input oculto que los bots rellenan y los humanos no |
+| **Tiempo mínimo** | Rechazar envíos en menos de ~3 segundos desde la carga |
+
+⚠️ La política RLS de INSERT en `comments` debe permitir el rol `anon`. Eso significa que
+**estas medidas son la única barrera** entre un bot y la base de datos. Sin ellas, el sitio
+se llena de spam en cuestión de días.
+
+### 3.8 Protección de datos (LOPDP Ecuador)
+
+Aplica la Ley Orgánica de Protección de Datos Personales (R.O. Suplemento 459, 26 mayo 2021)
+y su Reglamento General (Decreto Ejecutivo No. 904).
+
+✅ **Al no haber registro de usuarios, la carga se reduce drásticamente.** No se tratan
+correos, contraseñas ni historial por persona.
+
+**Datos que se tratan:**
+| Dato | Finalidad | Visible |
+|---|---|---|
+| Alias del comentario | Identidad pública | ✅ Sí |
+| Texto del comentario | Contenido del sitio | ✅ Sí |
+| `ip_hash` | Antispam y rate limiting | ❌ Nunca |
+| `voter_token` | Evitar voto duplicado | ❌ Nunca |
+| Correo de la administradora | Su autenticación | ❌ Nunca |
+
+⚠️ **La IP es dato personal** bajo la LOPDP aunque se almacene hasheada. Debe declararse:
+finalidad (antispam), base de licitud (interés legítimo) y plazo de conservación.
+
+⚠️ **El alias puede volverse dato personal** si alguien escribe su nombre real. Advertirlo
+en el formulario: *"No incluyas datos personales tuyos ni de terceros."*
+
+**Encargados / transferencia internacional:**
+- Supabase — base de datos y almacenamiento
+- Vercel Inc. (EE.UU.) — alojamiento
+- Upstash — rate limiting (IPs temporales)
+- Cloudflare — Turnstile (CAPTCHA)
+
+**Pendiente antes del lanzamiento público:**
+- [ ] Política de privacidad publicada y enlazada (breve — no hay cuentas)
+- [ ] Aviso en el formulario de comentarios sobre no incluir datos personales
+- [ ] Procedimiento para solicitar eliminación de un comentario
+- [ ] Plazo de conservación de `ip_hash` (sugerido: 30 días, luego purga)
+- [ ] Términos de uso con normas de la comunidad
+- [ ] Aviso de cookies (las estrictamente necesarias no requieren consentimiento)
+
+⚠️ Proyecto **personal**. Responsable del tratamiento: la administradora como persona
+natural. Verificar con criterio legal si aplica la excepción por actividad personal o
+doméstica — un sitio público con comentarios de terceros probablemente no califica.
+
+### 3.9 Paginas "Mi Club" y "Unete al club"
+
+Reemplazan a los elementos del sidebar que asumian cuentas de usuario.
+**Ambas son publicas y no requieren cuenta.**
+
+#### `/mi-club` — Perfil de Meli
+Espacio intimo pero abierto. Un mini-perfil publico donde Meli elige que contar.
+
+Contenido:
+- **Hero con carrusel de fotografias profesionales de Meli** (ver 3.10)
+- Su historia — lo que ella decida compartir
+- Que es este proyecto
+- Su vision, su deseo, su proposito y su objetivo
+
+Tono: cercano, personal, tipo blog. Es la seccion que le da alma al sitio: el resto son
+resenas, esto es la persona detras.
+
+#### `/unete` — Comunidad en redes
+Pagina minima. Dos iconos grandes: Instagram y Facebook.
+
+**URLs PENDIENTES** — las cuentas estan por crear. Dejar constantes nombradas en
+`src/lib/social.ts` con valor `null` y que los iconos se muestren deshabilitados hasta
+que existan. NO inventar enlaces.
+
+Enlaces externos con `rel="noopener noreferrer"` y `target="_blank"`.
+
+### 3.10 Carrusel de fotos de Meli
+
+Basado en la mecanica de un carrusel de referencia aportado por el usuario. Se conserva
+**la mecanica**, se descarta **la estetica** (era de paleta brillante y figuras recortadas).
+
+#### Se conserva
+- **Tres posiciones visibles + una oculta detras:** centro (grande, nitido), izquierda y
+  derecha (pequenas, desenfocadas), y una cuarta detras del centro.
+- **650ms con `cubic-bezier(0.4, 0, 0.2, 1)`** en transform, filter, opacity y posicion.
+  Encaja con la directriz de transiciones lentas y suaves.
+- **Bloqueo antianimacion:** ignorar clics mientras dura la transicion.
+- **Texto fantasma gigante detras** del carrusel.
+- **Capa de grano** (SVG fractalNoise, baseFrequency 0.9, numOctaves 4, opacidad total
+  ~0.03-0.05). Aporta textura de pelicula antigua y refuerza la estetica.
+- **Precarga** de todas las imagenes al montar.
+- **Adaptacion movil** por breakpoint.
+
+#### Se descarta y se sustituye
+| Del original | Por que no | Sustituto |
+|---|---|---|
+| Fondo que cambia a naranja/verde/rosa/azul | Rompe por completo la paleta | Fondo `ink` fijo; cambia solo un resplandor calido sutil detras de la foto activa |
+| Imagenes de un sitio de Figma ajeno | Material de terceros y servidor no controlado | Fotos propias de Meli en `public/images/meli/` |
+| `objectFit: contain` + `objectPosition: bottom` + `scale(1.68)` | Pensado para figuras recortadas sobre fondo transparente; deforma un retrato | Marco `rounded-card`, `object-cover`, escala del centro ~1.15 |
+| Fuente Anton via Google Fonts | Prohibido por 2.1 (CSP + html-to-image). Es tipografia de cartel | `font-display` (Playfair) ya cargada |
+| Texto fantasma blanco opacidad 1 | Demasiado contraste | `text-cream` a opacidad ~0.06 |
+| Botones circulares con borde blanco 2px | No coincide con el sistema | `border-line`, hover a `gold/40`, igual que el carrusel de resenas |
+| Relacion de aspecto `0.6/1` | Muy estrecha para un retrato | ~`3/4` |
+
+**Reutilizar el componente de flechas del carrusel de resenas**, no crear otro distinto.
+
+**PENDIENTE:** las fotografias de Meli. Hasta tenerlas, el carrusel usa el placeholder
+de `AtmosphericImage`.
 
 ## 4. FASE 3 — Seguridad (5 capas)
 
@@ -344,10 +525,16 @@ as $$ select exists (select 1 from admins where user_id = auth.uid()) $$;
 | Tabla | Política |
 |---|---|
 | `admins` | Ninguna política de escritura. SELECT solo para el propio usuario. |
-| `profiles` | SELECT público. UPDATE solo `auth.uid() = id`. |
 | `reviews` | SELECT público **solo si `status='published'`** (o si `is_admin()`). INSERT/UPDATE/DELETE solo `is_admin()`. |
-| `ratings` | SELECT público. INSERT/UPDATE solo si `auth.uid() = user_id`. 🆕 UPDATE necesario para el upsert. |
-| `comments` | SELECT público si `is_hidden = false`. INSERT si `auth.uid() = user_id`. UPDATE/DELETE: autor o `is_admin()`. |
+| `ratings` | SELECT público. 🔴 INSERT/UPDATE permitido al rol `anon`. |
+| `comments` | SELECT público si `is_hidden = false`. 🔴 INSERT permitido al rol `anon`. UPDATE/DELETE solo `is_admin()`. |
+
+🔴 **`ratings` y `comments` aceptan escrituras anónimas por diseño.** RLS por sí sola no
+puede distinguir un bot de una persona. Las defensas reales son CAPTCHA, rate limiting y
+honeypot (§3.7b) — RLS aquí solo limita *qué* se puede escribir, no *quién*.
+
+⚠️ **Nunca aceptar `ip_hash` desde el cliente.** Se calcula siempre en el servidor a partir
+de la IP real de la petición. Un cliente que lo envíe podría suplantar o evadir límites.
 
 **IDOR:** nunca aceptar `user_id` desde el cliente — siempre derivarlo del token en servidor
 (`auth.uid()` en RLS, o `supabase.auth.getUser()` en Route Handlers). Verificado en dos capas:
