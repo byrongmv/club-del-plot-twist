@@ -13,14 +13,14 @@ export default function RecommendationCard() {
       </div>
 
       <div className="mt-4 flex flex-1 gap-4">
-        <div className="relative aspect-[2/3] w-2/5 shrink-0 overflow-hidden rounded-soft">
+        <div className="relative aspect-[2/3] w-1/4 shrink-0 overflow-hidden rounded-soft">
           <AtmosphericImage
             asset={IMAGES.recommendationCover}
-            sizes="120px"
+            sizes="90px"
           />
         </div>
 
-        <div className="flex flex-1 flex-col justify-between">
+        <div className="flex min-w-0 flex-1 flex-col justify-between">
           <div>
             <p className="font-display text-sm italic text-cream">
               &ldquo;Cada libro, cada película, nos cambia de alguna
@@ -32,7 +32,7 @@ export default function RecommendationCard() {
             </div>
           </div>
 
-          <button className="mt-4 w-fit whitespace-nowrap rounded-soft border border-line px-3 py-2 text-sm text-cream transition-colors duration-300 hover:border-gold/40">
+          <button className="mt-4 w-fit rounded-soft border border-line px-3 py-2 text-xs text-cream transition-colors duration-300 hover:border-gold/40">
             Ver reseña completa →
           </button>
         </div>
