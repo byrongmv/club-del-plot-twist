@@ -242,6 +242,7 @@ reviews
   display_name      text            -- alias o nombre real, elegido por reseña
   media_type        text ('libro' | 'pelicula')
   title             text
+  author            text            -- 🆕 autor del libro o director de la película
   cover_image_url   text
   admin_rating      int CHECK (1-5)
   review_text       text            -- sin límite de caracteres
@@ -623,7 +624,10 @@ Route Handlers.
 
 ## Decisiones abiertas
 - Registro de usuarios: asumido email + contraseña. Alternativas: Google OAuth o magic link.
-- Edición de reseña ya publicada: definir si los ratings de la comunidad se conservan o se
-  resetean. Recomendación: conservarlos, y registrar `updated_at` visible.
+- ✅ **Resuelto** — Edición de reseña ya publicada: los ratings y comentarios de la comunidad
+  se conservan. `/admin/resena/[id]/editar` hace `UPDATE` sobre la fila existente, nunca
+  `DELETE` + `INSERT`, así que la FK `review_id` de `ratings`/`comments` nunca se rompe.
+  `updated_at` lo pone solo el trigger de `0001_schema.sql`. "Volver a borrador" tampoco
+  borra `published_at` — queda como registro de cuándo se publicó por última vez.
 - ¿Los comentarios permiten respuestas anidadas? Asumido que no (lista plana). Cambiarlo
   después implica migración.
