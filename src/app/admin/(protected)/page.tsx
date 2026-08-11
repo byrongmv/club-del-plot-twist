@@ -5,10 +5,23 @@ import { logout } from "../actions";
 
 export default async function AdminPanelPage() {
   const supabase = await createClient();
-  const { data: reviews } = await supabase
-    .from("reviews")
-    .select("id, title, media_type, status, created_at")
-    .order("created_at", { ascending: false });
+  const [{ data: reviews }, { data: allComments }] = await Promise.all([
+    supabase
+      .from("reviews")
+      .select("id, title, media_type, status, created_at")
+      .order("created_at", { ascending: false }),
+    // is_admin() (§4.2) trae también los ocultos — el conteo de aquí debe
+    // reflejar todo lo que hay que moderar, no solo lo público.
+    supabase.from("comments").select("review_id"),
+  ]);
+
+  const commentCountByReview = new Map<string, number>();
+  for (const comment of allComments ?? []) {
+    commentCountByReview.set(
+      comment.review_id,
+      (commentCountByReview.get(comment.review_id) ?? 0) + 1,
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl px-6 py-16">
@@ -66,12 +79,21 @@ export default async function AdminPanelPage() {
                   </span>
                 </div>
               </div>
-              <Link
-                href={`/admin/resena/${review.id}/editar`}
-                className="text-sm text-sand transition-colors duration-300 hover:text-gold"
-              >
-                Editar →
-              </Link>
+              <div className="flex flex-col items-end gap-1.5">
+                <Link
+                  href={`/admin/resena/${review.id}/editar`}
+                  className="text-sm text-sand transition-colors duration-300 hover:text-gold"
+                >
+                  Editar →
+                </Link>
+                <Link
+                  href={`/admin/resena/${review.id}/comentarios`}
+                  className="text-xs text-sand transition-colors duration-300 hover:text-gold"
+                >
+                  {commentCountByReview.get(review.id) ?? 0} comentario
+                  {(commentCountByReview.get(review.id) ?? 0) === 1 ? "" : "s"} →
+                </Link>
+              </div>
             </li>
           ))
         ) : (

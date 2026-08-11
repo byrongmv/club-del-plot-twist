@@ -129,11 +129,17 @@ export async function submitComment(
     return { error: "Ese comentario ya está publicado." };
   }
 
+  // §3.2 (0005): se guarda para poder mostrar, junto al alias, las
+  // estrellas que esta misma persona le dio a la obra — nunca se expone
+  // tal cual, ver el comentario en la migración.
+  const voterToken = formData.get("voterToken");
+
   const { error } = await supabase.from("comments").insert({
     review_id: reviewId,
     alias: parsed.data.alias,
     content: parsed.data.content,
     ip_hash: ipHash,
+    voter_token: typeof voterToken === "string" && voterToken ? voterToken : null,
   });
 
   if (error) {

@@ -5,6 +5,8 @@ import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import AtmosphericImage from "@/components/ui/AtmosphericImage";
 import StarRating from "@/components/ui/StarRating";
+import SectionDivider from "@/components/ui/SectionDivider";
+import CommenterRatings from "@/components/CommenterRatings";
 import { createClient } from "@/lib/supabase/server";
 import { excerpt } from "@/lib/text";
 import InteractiveStarRating from "./InteractiveStarRating";
@@ -78,7 +80,7 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
 
   const supabase = await createClient();
 
-  const [{ data: stats }, { data: comments }, { data: isAdmin }] =
+  const [{ data: stats }, { data: comments }, { data: isAdmin }, { data: reviewRatings }] =
     await Promise.all([
       supabase
         .from("review_stats")
@@ -89,17 +91,30 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
         .single(),
       // RLS (comments_select_visible_or_admin) ya filtra is_hidden=false
       // para visitantes y muestra todo a is_admin() — no hace falta
-      // repetir ese filtro aquí.
+      // repetir ese filtro aquí. voter_token viaja hasta aquí pero nunca
+      // se pasa tal cual a ningún componente cliente ni se renderiza: solo
+      // se usa abajo, en el servidor, para emparejar con `reviewRatings`.
       supabase
         .from("comments")
-        .select("id, alias, content, is_hidden, created_at")
+        .select("id, alias, content, is_hidden, created_at, voter_token")
         .eq("review_id", review.id)
         .order("created_at", { ascending: true }),
       supabase.rpc("is_admin"),
+      // Para mostrar, junto a cada comentario, AMBAS calificaciones que
+      // esa misma persona dio (§3.2, 0005): a la obra ('pelicula') y a la
+      // reseña ('resena'). Sin filtrar target_type — se separan abajo.
+      supabase
+        .from("ratings")
+        .select("voter_token, target_type, score")
+        .eq("review_id", review.id),
     ]);
 
   const mediaType = review.media_type as "libro" | "pelicula";
   const movieOrBookLabel = mediaType === "libro" ? "el libro" : "la película";
+
+  const scoreByVoterAndTarget = new Map(
+    (reviewRatings ?? []).map((r) => [`${r.voter_token}:${r.target_type}`, r.score]),
+  );
 
   const boundSubmitComment = submitComment.bind(
     null,
@@ -156,45 +171,19 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
             )}
           </div>
 
-          <div className="my-12 text-center text-lg text-gold" aria-hidden>
-            ✦
-          </div>
+          <SectionDivider />
 
-          <div className="mx-auto max-w-prose whitespace-pre-line font-display text-lg leading-loose text-cream">
-            {review.review_text}
-          </div>
-
-          <div className="my-16 text-center text-lg text-gold" aria-hidden>
-            ✦
+          {/* La reseña de Meli como bloque cerrado, con peso propio —
+              separado del resto por fondo y margen, no solo por una línea. */}
+          <div className="mx-auto max-w-prose rounded-card border border-line/60 bg-surface/40 px-8 py-12 sm:px-14">
+            <div className="whitespace-pre-line font-display text-lg leading-loose text-cream">
+              {review.review_text}
+            </div>
           </div>
 
           {/* Descargar como imagen y copiar enlace quedan para después —
               el espacio de esta sección ya está reservado para eso. */}
-          <div className="mx-auto flex max-w-prose flex-wrap gap-10">
-            <InteractiveStarRating
-              label={`Califica ${movieOrBookLabel}`}
-              reviewId={review.id}
-              // El CHECK de ratings.target_type solo admite 'pelicula' o
-              // 'resena' (§3.2) — 'pelicula' significa "la obra
-              // reseñada", sea libro o película, no literalmente el
-              // medio. La etiqueta visible sí distingue "el libro" / "la
-              // película".
-              targetType="pelicula"
-              initialAverage={stats?.avg_movie_rating ?? null}
-              initialCount={stats?.count_movie_ratings ?? 0}
-            />
-            <InteractiveStarRating
-              label="Califica la reseña"
-              reviewId={review.id}
-              targetType="resena"
-              initialAverage={stats?.avg_review_rating ?? null}
-              initialCount={stats?.count_review_ratings ?? 0}
-            />
-          </div>
-
-          <div className="my-16 text-center text-lg text-gold" aria-hidden>
-            ✦
-          </div>
+          <SectionDivider />
 
           <div className="mx-auto max-w-prose">
             <p className="font-display text-xl text-cream">
@@ -202,53 +191,67 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
               {comments && comments.length > 0 ? ` (${comments.length})` : ""}
             </p>
 
-            <div className="mt-6">
-              <CommentForm action={boundSubmitComment} />
-            </div>
-
-            <div className="mt-10 flex flex-col">
+            <div className="mt-8 flex flex-col">
               {comments && comments.length > 0 ? (
-                comments.map((comment) => (
-                  <div
-                    key={comment.id}
-                    className="border-t border-line py-6 first:border-t-0 first:pt-0"
-                  >
-                    <div className="flex items-center justify-between gap-4">
-                      <p className="text-sm text-cream">
-                        {comment.alias}
-                        {isAdmin && comment.is_hidden && (
-                          <span className="ml-2 text-[10px] tracking-wide text-gold uppercase">
-                            Oculto
-                          </span>
-                        )}
+                comments.map((comment) => {
+                  const workScore = comment.voter_token
+                    ? (scoreByVoterAndTarget.get(`${comment.voter_token}:pelicula`) ?? null)
+                    : null;
+                  const reviewScore = comment.voter_token
+                    ? (scoreByVoterAndTarget.get(`${comment.voter_token}:resena`) ?? null)
+                    : null;
+                  return (
+                    <div
+                      key={comment.id}
+                      className="border-t border-line py-6 first:border-t-0 first:pt-0"
+                    >
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm text-cream">
+                            {comment.alias}
+                            {isAdmin && comment.is_hidden && (
+                              <span className="ml-2 text-[10px] tracking-wide text-gold uppercase">
+                                Oculto
+                              </span>
+                            )}
+                          </p>
+                          {/* Ambas calificaciones que esta misma persona
+                              dio, etiquetadas, discretas junto al alias
+                              (§3.2, 0005) — nunca sin decir cuál es cuál. */}
+                          <CommenterRatings
+                            mediaType={mediaType}
+                            workScore={workScore}
+                            reviewScore={reviewScore}
+                          />
+                        </div>
+                        <p className="shrink-0 text-xs text-sand">
+                          {DATE_FORMATTER.format(new Date(comment.created_at))}
+                        </p>
+                      </div>
+                      <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-sand">
+                        {comment.content}
                       </p>
-                      <p className="shrink-0 text-xs text-sand">
-                        {DATE_FORMATTER.format(new Date(comment.created_at))}
-                      </p>
-                    </div>
-                    <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-sand">
-                      {comment.content}
-                    </p>
-                    {isAdmin && (
-                      <form
-                        action={toggleCommentHidden.bind(
-                          null,
-                          comment.id,
-                          comment.is_hidden,
-                          review.slug,
-                        )}
-                        className="mt-2"
-                      >
-                        <button
-                          type="submit"
-                          className="text-xs text-sand transition-colors duration-300 hover:text-gold"
+                      {isAdmin && (
+                        <form
+                          action={toggleCommentHidden.bind(
+                            null,
+                            comment.id,
+                            comment.is_hidden,
+                            review.slug,
+                          )}
+                          className="mt-2"
                         >
-                          {comment.is_hidden ? "Mostrar" : "Ocultar"}
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                ))
+                          <button
+                            type="submit"
+                            className="text-xs text-sand transition-colors duration-300 hover:text-gold"
+                          >
+                            {comment.is_hidden ? "Mostrar" : "Ocultar"}
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  );
+                })
               ) : (
                 <p className="text-sm text-sand">
                   Todavía no hay comentarios. Sé la primera persona en
@@ -256,6 +259,35 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
                 </p>
               )}
             </div>
+
+            <SectionDivider />
+
+            <CommentForm
+              action={boundSubmitComment}
+              ratings={
+                <>
+                  <InteractiveStarRating
+                    label={`Califica ${movieOrBookLabel}`}
+                    reviewId={review.id}
+                    // El CHECK de ratings.target_type solo admite
+                    // 'pelicula' o 'resena' (§3.2) — 'pelicula' significa
+                    // "la obra reseñada", sea libro o película, no
+                    // literalmente el medio. La etiqueta visible sí
+                    // distingue "el libro" / "la película".
+                    targetType="pelicula"
+                    initialAverage={stats?.avg_movie_rating ?? null}
+                    initialCount={stats?.count_movie_ratings ?? 0}
+                  />
+                  <InteractiveStarRating
+                    label="Califica la reseña"
+                    reviewId={review.id}
+                    targetType="resena"
+                    initialAverage={stats?.avg_review_rating ?? null}
+                    initialCount={stats?.count_review_ratings ?? 0}
+                  />
+                </>
+              }
+            />
           </div>
         </article>
       </main>

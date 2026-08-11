@@ -271,6 +271,15 @@ comments
   content       text CHECK (length between 1 and 2000)  -- SOLO TEXTO
   is_hidden     boolean DEFAULT false   -- moderación manual de la administradora
   ip_hash       text     -- antispam. NO reversible
+  voter_token   text NULL  -- 🆕 (0005) mismo token que en `ratings`. Solo para
+                           -- emparejar en el servidor un comentario con la
+                           -- puntuación que esa misma persona le dio a la obra
+                           -- y mostrarla junto al alias. NUNCA se expone tal
+                           -- cual a otros visitantes ni se selecciona en
+                           -- consultas que lleguen a un componente cliente —
+                           -- solo el número resultante (la puntuación) sale
+                           -- del servidor. Nullable: comentarios previos a la
+                           -- migración no lo tienen.
   created_at    timestamptz
 ```
 
