@@ -5,9 +5,37 @@ import ReviewCarousel from "@/components/ReviewCarousel";
 import RecommendationCard from "@/components/RecommendationCard";
 import NextWorldSection from "@/components/NextWorldSection";
 import ClubActivity from "@/components/ClubActivity";
-import { MOCK_REVIEWS } from "@/lib/mockReviews";
+import { createClient } from "@/lib/supabase/server";
+import type { Review } from "@/lib/types";
 
-export default function Home() {
+async function getLatestReviews(): Promise<Review[]> {
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("reviews")
+    .select("slug, title, author, media_type, admin_rating, cover_image_url")
+    .eq("status", "published")
+    .order("published_at", { ascending: false })
+    .limit(12);
+
+  if (!data) return [];
+
+  return data.map((row) => ({
+    slug: row.slug,
+    title: row.title,
+    author: row.author ?? "",
+    mediaType: row.media_type as Review["mediaType"],
+    rating: row.admin_rating ?? 0,
+    cover: {
+      src: row.cover_image_url ?? "",
+      alt: `Portada de ${row.title}`,
+      treatment: "cover",
+    },
+  }));
+}
+
+export default async function Home() {
+  const reviews = await getLatestReviews();
+
   return (
     <div className="flex min-h-screen">
       <Sidebar />
@@ -17,7 +45,7 @@ export default function Home() {
           <Hero />
         </div>
         <div className="px-8 pb-8">
-          <ReviewCarousel reviews={MOCK_REVIEWS} />
+          <ReviewCarousel reviews={reviews} />
         </div>
         <div className="flex items-stretch gap-6 px-8 pb-12">
           <div className="flex-[25]">
