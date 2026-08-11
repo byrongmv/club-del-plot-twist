@@ -1,0 +1,18 @@
+-- ============================================================================
+-- El Club del Plot Twist — 0002_create_admin.sql
+--
+-- REGISTRO HISTÓRICO — NADA QUE EJECUTAR.
+--
+-- La cuenta de la administradora ya fue creada manualmente el 11/8/2026
+-- (Dashboard → Authentication → Add User) y vinculada a `admins` a mano
+-- desde el SQL Editor, no vía este archivo. Se verificó con:
+--
+--   select a.user_id, u.email, a.created_at
+--   from public.admins a
+--   join auth.users u on u.id = a.user_id;
+--
+-- devolviendo la fila de byrongmv@gmail.com.
+--
+-- Este archivo se deja vacío de código a propósito para que nadie lo
+-- ejecute por error e intente reinsertar la misma fila.
+-- ============================================================================

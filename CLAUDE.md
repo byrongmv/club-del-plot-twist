@@ -506,6 +506,19 @@ La defensa real es RLS + rate limiting + CAPTCHA en signup.
 🆕 Activar **Turnstile o hCaptcha** en Supabase Auth (Auth → Settings → Bot protection) para
 prevenir registros masivos automatizados.
 
+🔴 **Trampa que costó una hora de diagnóstico:** `NEXT_PUBLIC_SUPABASE_URL` debe ser **solo**
+la URL base del proyecto (`https://xxxxx.supabase.co`), **sin ningún sufijo de ruta**. Poner
+`/rest/v1/` al final (fácil de copiar por error desde el panel de Supabase, donde esa ruta
+aparece junto a la URL base en la sección de API) rompe la autenticación: el cliente de Auth
+compone internamente su propia ruta sobre esa base (`.../auth/v1/token?...`), y con el sufijo
+de más termina pidiendo una URL que no existe. El síntoma es un 404 de Supabase,
+`"Invalid path specified in request URL"` — pero como el login lo traduce siempre al mensaje
+genérico **"Credenciales incorrectas"** (§3.1, nunca revelar cuál de los dos campos falló), la
+causa real queda completamente enmascarada. Si el login falla con credenciales que sabes que
+son correctas, esto es lo primero que hay que revisar, antes que la cuenta o la contraseña.
+**Verificar esto también al configurar las variables de entorno en Vercel** — es el mismo
+error si se copia mal ahí.
+
 ### 4.2 RLS y prevención de IDOR
 
 Activar RLS en las 4 tablas. Políticas base:

@@ -25,10 +25,26 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  // Solo refresca el token si hace falta. No redirige a login: la mayoría
-  // de las páginas son públicas para visitantes anónimos (CLAUDE.md §3.1).
-  // Las rutas de admin se protegen individualmente cuando existan (§4.2).
-  await supabase.auth.getUser();
+  // Refresca el token si hace falta. La mayoría de las páginas son
+  // públicas para visitantes anónimos (CLAUDE.md §3.1); solo /admin/**
+  // exige sesión + is_admin() (§4.2). /admin/login queda fuera del guard
+  // a propósito: si no, redirigir ahí mismo crearía un loop infinito.
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { pathname } = request.nextUrl;
+  const isAdminRoute = pathname.startsWith("/admin") && pathname !== "/admin/login";
+
+  if (isAdminRoute) {
+    const isAdmin = user ? (await supabase.rpc("is_admin")).data === true : false;
+
+    if (!isAdmin) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/admin/login";
+      return NextResponse.redirect(url);
+    }
+  }
 
   return response;
 }
