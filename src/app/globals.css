@@ -1,26 +1,56 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@theme {
+  /* Superficies */
+  --color-ink: #120f0d;        /* fondo principal */
+  --color-sidebar: #0d0c0b;    /* sidebar, más oscuro */
+  --color-surface: #1a1613;    /* tarjetas elevadas */
+  --color-line: #2a241f;       /* bordes finos */
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  /* Texto */
+  --color-cream: #f1e9dd;      /* texto principal */
+  --color-sand: #b8ac9c;       /* texto secundario */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  /* Acentos */
+  --color-gold: #c9a876;       /* dorado champán */
+  --color-parchment: #e8dcc8;  /* botón primario */
+
+  /* Tipografía */
+  --font-display: var(--font-playfair), Georgia, serif;
+  --font-body: var(--font-inter), system-ui, sans-serif;
+
+  /* Radios */
+  --radius-card: 14px;
+  --radius-soft: 10px;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-ink);
+  color: var(--color-cream);
+}
+
+/* Tratamientos atmosféricos — valores conservadores, calibrar al final (§2.4) */
+.treat-hero {
+  filter: brightness(0.75) contrast(1.05) saturate(1.1) sepia(0.15);
+}
+
+.treat-card {
+  filter: brightness(0.85) contrast(1.03) saturate(1.05) sepia(0.1);
+}
+
+.treat-cover {
+  filter: brightness(0.95) contrast(1.02) saturate(1.05) sepia(0.05);
+}
+
+.treat-avatar {
+  filter: brightness(1) contrast(1) saturate(1.02) sepia(0.03);
+}
+
+.scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
 }
