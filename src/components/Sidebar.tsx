@@ -86,6 +86,13 @@ export default function Sidebar() {
           Quiero unirme ✦
         </button>
       </div>
+
+      <Link
+        href="/creditos"
+        className="mt-4 text-center text-[10px] text-sand/50 transition-colors duration-300 hover:text-sand"
+      >
+        Créditos de imágenes
+      </Link>
     </aside>
   );
 }

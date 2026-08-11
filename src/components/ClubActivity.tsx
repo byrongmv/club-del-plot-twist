@@ -1,4 +1,3 @@
-import AtmosphericImage from "@/components/ui/AtmosphericImage";
 import { MOCK_ACTIVITY } from "@/lib/mockActivity";
 
 export default function ClubActivity() {
@@ -9,8 +8,8 @@ export default function ClubActivity() {
       <ul className="mt-4 flex flex-1 flex-col gap-4">
         {MOCK_ACTIVITY.map((item) => (
           <li key={item.workTitle} className="flex items-center gap-3">
-            <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full">
-              <AtmosphericImage asset={item.avatar} sizes="32px" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-surface font-display text-sm text-cream">
+              {item.name.charAt(0)}
             </div>
             <div className="text-xs leading-snug">
               <p className="text-sand">{item.line1}</p>

@@ -11,8 +11,8 @@ export type Review = {
 };
 
 export type ActivityItem = {
+  name: string;
   line1: string;
   workTitle: string;
   time: string;
-  avatar: ImageAsset;
 };

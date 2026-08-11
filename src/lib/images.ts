@@ -4,6 +4,7 @@ export type ImageAsset = {
   src: string;
   alt: string;
   credit?: string;
+  creditUrl?: string;
   treatment?: Treatment;
   focal?: string;
 };
@@ -11,28 +12,35 @@ export type ImageAsset = {
 export const IMAGES = {
   heroBackground: {
     src: "/images/hero/hero-main.jpg",
-    alt: "Sala de lectura íntima con luz cálida",
-    credit: "Foto pendiente — Unsplash",
+    alt: "Mujer leyendo un libro bajo una lámpara cálida en una habitación en penumbra",
+    credit: "Foto de Shixart1985 — Wikimedia Commons (CC BY 2.0)",
+    creditUrl:
+      "https://commons.wikimedia.org/wiki/File:Middle-aged_businesswoman_reading_a_book_under_warm_light_in_a_quiet_room_during_evening_hours,_surrounded_by_notebooks_and_a_cozy_atmosphere.jpg",
     treatment: "hero",
     focal: "center 40%",
   },
   bookCardBackground: {
     src: "/images/cards/books-bg.jpg",
-    alt: "Estantería de libros en penumbra",
-    credit: "Foto pendiente — Unsplash",
+    alt: "Estantería de libros en una librería de segunda mano",
+    credit: "Foto de Nick-D — Wikimedia Commons (CC BY-SA 4.0)",
+    creditUrl:
+      "https://commons.wikimedia.org/wiki/File:Interior_of_Cantys_Bookshop_July_2022.jpg",
     treatment: "card",
     focal: "center",
   },
   movieCardBackground: {
     src: "/images/cards/movies-bg.jpg",
-    alt: "Sala de cine vacía con proyector encendido",
-    credit: "Foto pendiente — Unsplash",
+    alt: "Sala de cine vacía con la pantalla encendida",
+    credit: "Foto de Famartin — Wikimedia Commons (CC BY-SA 4.0)",
+    creditUrl:
+      "https://commons.wikimedia.org/wiki/File:2017-10-19_15_21_12_Empty_movie_theater_at_the_AMC_Worldgate_9_Theater_in_Herndon,_Fairfax_County,_Virginia.jpg",
     treatment: "card",
     focal: "center",
   },
   recommendationCover: {
     src: "/images/covers/recommendation-placeholder.jpg",
     alt: "Portada de la recomendación del club",
+    credit: "Open Library Covers API",
     treatment: "cover",
     focal: "center",
   },
@@ -40,6 +48,7 @@ export const IMAGES = {
     "evelyn-hugo": {
       src: "/images/covers/evelyn-hugo.jpg",
       alt: "Portada de 'Los siete maridos de Evelyn Hugo'",
+      credit: "Open Library Covers API",
       treatment: "cover",
       focal: "center",
     },
@@ -52,6 +61,7 @@ export const IMAGES = {
     "hipotesis-del-amor": {
       src: "/images/covers/hipotesis-del-amor.jpg",
       alt: "Portada de 'La hipótesis del amor'",
+      credit: "Open Library Covers API",
       treatment: "cover",
       focal: "center",
     },
@@ -59,26 +69,6 @@ export const IMAGES = {
       src: "/images/covers/club-de-la-pelea.jpg",
       alt: "Póster de 'El club de la pelea'",
       treatment: "cover",
-      focal: "center",
-    },
-  },
-  avatars: {
-    sofia: {
-      src: "/images/avatars/sofia.jpg",
-      alt: "Avatar de Sofía",
-      treatment: "avatar",
-      focal: "center",
-    },
-    andres: {
-      src: "/images/avatars/andres.jpg",
-      alt: "Avatar de Andrés",
-      treatment: "avatar",
-      focal: "center",
-    },
-    valeria: {
-      src: "/images/avatars/valeria.jpg",
-      alt: "Avatar de Valeria",
-      treatment: "avatar",
       focal: "center",
     },
   },
