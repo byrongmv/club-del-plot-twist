@@ -1,0 +1,168 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { createClient } from "@/lib/supabase/server";
+import { getClientIp, hashIp } from "@/lib/ipHash";
+import { isBlocked } from "@/lib/moderation";
+
+export type RatingState = { error: string | null };
+
+export async function submitRating(
+  reviewId: string,
+  targetType: "pelicula" | "resena",
+  score: number,
+  voterToken: string,
+): Promise<RatingState> {
+  if (!Number.isInteger(score) || score < 1 || score > 5) {
+    return { error: "Calificación inválida." };
+  }
+  if (!voterToken) {
+    return { error: "No se pudo identificar tu voto. Recarga la página." };
+  }
+
+  const supabase = await createClient();
+  const ip = await getClientIp();
+  const ipHash = hashIp(ip);
+
+  // Upsert por (review_id, voter_token, target_type) — UNIQUE en la base
+  // (0001_schema.sql): votar de nuevo actualiza la fila, no la duplica.
+  const { error } = await supabase.from("ratings").upsert(
+    {
+      review_id: reviewId,
+      target_type: targetType,
+      score,
+      voter_token: voterToken,
+      ip_hash: ipHash,
+    },
+    { onConflict: "review_id,voter_token,target_type" },
+  );
+
+  if (error) {
+    return { error: "No se pudo guardar tu calificación." };
+  }
+
+  return { error: null };
+}
+
+const commentSchema = z.object({
+  alias: z
+    .string()
+    .trim()
+    .min(2, "El nombre debe tener al menos 2 caracteres")
+    .max(30, "El nombre no puede pasar de 30 caracteres"),
+  content: z
+    .string()
+    .trim()
+    .min(1, "Escribe algo antes de enviar")
+    .max(2000, "El comentario no puede pasar de 2000 caracteres"),
+});
+
+export type CommentState = {
+  error: string | null;
+  fieldErrors?: Record<string, string>;
+  success?: boolean;
+};
+
+const MIN_SUBMIT_MS = 3000;
+
+export async function submitComment(
+  reviewId: string,
+  slug: string,
+  _prevState: CommentState,
+  formData: FormData,
+): Promise<CommentState> {
+  // Honeypot (§3.7b): campo invisible que un humano nunca rellena. Si
+  // viene con contenido es un bot — se descarta en silencio, sin decirle
+  // qué lo delató y sin distinguirlo de un envío exitoso real.
+  if (formData.get("website")) {
+    return { error: null, success: true };
+  }
+
+  // Tiempo mínimo (§3.7b): rechaza envíos a menos de 3s de haber cargado
+  // el formulario — un bot que rellena y envía al instante cae aquí.
+  const loadedAt = Number(formData.get("loadedAt"));
+  if (Number.isFinite(loadedAt) && Date.now() - loadedAt < MIN_SUBMIT_MS) {
+    return { error: "Espera unos segundos antes de enviar." };
+  }
+
+  const parsed = commentSchema.safeParse({
+    alias: formData.get("alias"),
+    content: formData.get("content"),
+  });
+
+  if (!parsed.success) {
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const field = issue.path[0];
+      if (typeof field === "string") fieldErrors[field] = issue.message;
+    }
+    return { error: "Revisa los campos marcados.", fieldErrors };
+  }
+
+  // §3.7: el filtro de moderación es SOLO para comentarios de visitantes,
+  // nunca para el texto de la reseña que escribe Meli.
+  if (isBlocked(parsed.data.content)) {
+    return {
+      error:
+        "Tu comentario incluye lenguaje que no permitimos aquí. Ajústalo e inténtalo de nuevo.",
+    };
+  }
+
+  const supabase = await createClient();
+  const ip = await getClientIp();
+  const ipHash = hashIp(ip);
+
+  // Antispam sin servicios externos (§3.7b): mismo texto exacto ya
+  // publicado en esta reseña. CAPTCHA (Turnstile/hCaptcha) y rate
+  // limiting por IP con Upstash quedan anotados para Fase 3 — ver
+  // CLAUDE.md §3.7b y §4.4. Sin ellos, esto sigue siendo la única
+  // barrera real: la policy de INSERT en comments acepta anon a propósito.
+  const { data: duplicate } = await supabase
+    .from("comments")
+    .select("id")
+    .eq("review_id", reviewId)
+    .eq("content", parsed.data.content)
+    .maybeSingle();
+
+  if (duplicate) {
+    return { error: "Ese comentario ya está publicado." };
+  }
+
+  const { error } = await supabase.from("comments").insert({
+    review_id: reviewId,
+    alias: parsed.data.alias,
+    content: parsed.data.content,
+    ip_hash: ipHash,
+  });
+
+  if (error) {
+    return { error: "No se pudo publicar tu comentario. Intenta de nuevo." };
+  }
+
+  revalidatePath(`/resena/${slug}`);
+  return { error: null, success: true };
+}
+
+export async function toggleCommentHidden(
+  commentId: string,
+  currentlyHidden: boolean,
+  slug: string,
+) {
+  const supabase = await createClient();
+
+  // Protegido por la policy comments_update_admin_only (§4.2): si quien
+  // llama esto no es is_admin(), RLS simplemente no actualiza ninguna
+  // fila. El botón que dispara esto solo se renderiza cuando isAdmin es
+  // true, así que esto es defensa en profundidad, no la única barrera.
+  const { error } = await supabase
+    .from("comments")
+    .update({ is_hidden: !currentlyHidden })
+    .eq("id", commentId);
+
+  if (error) {
+    throw new Error(`No se pudo actualizar el comentario: ${error.message}`);
+  }
+
+  revalidatePath(`/resena/${slug}`);
+}

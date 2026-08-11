@@ -7,6 +7,9 @@ import AtmosphericImage from "@/components/ui/AtmosphericImage";
 import StarRating from "@/components/ui/StarRating";
 import { createClient } from "@/lib/supabase/server";
 import { excerpt } from "@/lib/text";
+import InteractiveStarRating from "./InteractiveStarRating";
+import CommentForm from "./CommentForm";
+import { submitComment, toggleCommentHidden } from "./actions";
 
 type ReviewPageProps = {
   params: Promise<{ slug: string }>;
@@ -73,19 +76,36 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
     notFound();
   }
 
-  // Se trae ahora para que exista cuando se construyan las calificaciones
-  // de visitantes y el contador de comentarios — todavía no se muestra
-  // nada de esto en la página.
   const supabase = await createClient();
-  await supabase
-    .from("review_stats")
-    .select(
-      "avg_movie_rating, count_movie_ratings, avg_review_rating, count_review_ratings, comment_count",
-    )
-    .eq("review_id", review.id)
-    .single();
+
+  const [{ data: stats }, { data: comments }, { data: isAdmin }] =
+    await Promise.all([
+      supabase
+        .from("review_stats")
+        .select(
+          "avg_movie_rating, count_movie_ratings, avg_review_rating, count_review_ratings, comment_count",
+        )
+        .eq("review_id", review.id)
+        .single(),
+      // RLS (comments_select_visible_or_admin) ya filtra is_hidden=false
+      // para visitantes y muestra todo a is_admin() — no hace falta
+      // repetir ese filtro aquí.
+      supabase
+        .from("comments")
+        .select("id, alias, content, is_hidden, created_at")
+        .eq("review_id", review.id)
+        .order("created_at", { ascending: true }),
+      supabase.rpc("is_admin"),
+    ]);
 
   const mediaType = review.media_type as "libro" | "pelicula";
+  const movieOrBookLabel = mediaType === "libro" ? "el libro" : "la película";
+
+  const boundSubmitComment = submitComment.bind(
+    null,
+    review.id,
+    review.slug,
+  );
 
   return (
     <div className="flex min-h-screen">
@@ -148,12 +168,94 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
             ✦
           </div>
 
-          {/* Espacio reservado para lo que viene después: calificación de
-              visitantes, comentarios, descargar como imagen y copiar
-              enlace. Todavía no se construye nada de esto (ver tarea). */}
-          <div className="mx-auto max-w-prose text-center">
-            <p className="font-display text-xl text-cream">Comentarios</p>
-            <p className="mt-2 text-sm text-sand">Próximamente.</p>
+          {/* Descargar como imagen y copiar enlace quedan para después —
+              el espacio de esta sección ya está reservado para eso. */}
+          <div className="mx-auto flex max-w-prose flex-wrap gap-10">
+            <InteractiveStarRating
+              label={`Califica ${movieOrBookLabel}`}
+              reviewId={review.id}
+              // El CHECK de ratings.target_type solo admite 'pelicula' o
+              // 'resena' (§3.2) — 'pelicula' significa "la obra
+              // reseñada", sea libro o película, no literalmente el
+              // medio. La etiqueta visible sí distingue "el libro" / "la
+              // película".
+              targetType="pelicula"
+              initialAverage={stats?.avg_movie_rating ?? null}
+              initialCount={stats?.count_movie_ratings ?? 0}
+            />
+            <InteractiveStarRating
+              label="Califica la reseña"
+              reviewId={review.id}
+              targetType="resena"
+              initialAverage={stats?.avg_review_rating ?? null}
+              initialCount={stats?.count_review_ratings ?? 0}
+            />
+          </div>
+
+          <div className="my-16 text-center text-lg text-gold" aria-hidden>
+            ✦
+          </div>
+
+          <div className="mx-auto max-w-prose">
+            <p className="font-display text-xl text-cream">
+              Comentarios
+              {comments && comments.length > 0 ? ` (${comments.length})` : ""}
+            </p>
+
+            <div className="mt-6">
+              <CommentForm action={boundSubmitComment} />
+            </div>
+
+            <div className="mt-10 flex flex-col">
+              {comments && comments.length > 0 ? (
+                comments.map((comment) => (
+                  <div
+                    key={comment.id}
+                    className="border-t border-line py-6 first:border-t-0 first:pt-0"
+                  >
+                    <div className="flex items-center justify-between gap-4">
+                      <p className="text-sm text-cream">
+                        {comment.alias}
+                        {isAdmin && comment.is_hidden && (
+                          <span className="ml-2 text-[10px] tracking-wide text-gold uppercase">
+                            Oculto
+                          </span>
+                        )}
+                      </p>
+                      <p className="shrink-0 text-xs text-sand">
+                        {DATE_FORMATTER.format(new Date(comment.created_at))}
+                      </p>
+                    </div>
+                    <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-sand">
+                      {comment.content}
+                    </p>
+                    {isAdmin && (
+                      <form
+                        action={toggleCommentHidden.bind(
+                          null,
+                          comment.id,
+                          comment.is_hidden,
+                          review.slug,
+                        )}
+                        className="mt-2"
+                      >
+                        <button
+                          type="submit"
+                          className="text-xs text-sand transition-colors duration-300 hover:text-gold"
+                        >
+                          {comment.is_hidden ? "Mostrar" : "Ocultar"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <p className="text-sm text-sand">
+                  Todavía no hay comentarios. Sé la primera persona en
+                  escribir uno.
+                </p>
+              )}
+            </div>
           </div>
         </article>
       </main>
