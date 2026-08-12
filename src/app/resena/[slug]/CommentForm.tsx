@@ -1,7 +1,15 @@
 "use client";
 
-import { useActionState, useState, type ReactNode } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import Script from "next/script";
 import { getVoterToken } from "@/lib/voterToken";
+import { turnstileSiteKey } from "@/lib/turnstile/env";
 import type { CommentState } from "./actions";
 
 const initialState: CommentState = { error: null };
@@ -56,7 +64,10 @@ export default function CommentForm({
   // Action resuelve; lastHandledState evita que esto se repita en un
   // render posterior que no trae un resultado nuevo. Si el envío fue
   // rechazado, esta rama ni se activa: alias/content/expanded quedan tal
-  // cual, el texto se conserva (§3.7).
+  // cual, el texto se conserva (§3.7). Nunca meter aquí nada que pueda
+  // lanzar (como resetear Turnstile, ver el efecto de abajo): esto corre
+  // en el cuerpo del render, y una excepción ahí tumba el árbol entero de
+  // React en vez de solo mostrar un error — justo el bug reportado.
   const [lastHandledState, setLastHandledState] = useState(state);
   if (state !== lastHandledState) {
     setLastHandledState(state);
@@ -67,10 +78,61 @@ export default function CommentForm({
     }
   }
 
+  // Render explícito de Turnstile (en vez del implícito con data-sitekey):
+  // así obtenemos un widgetId real de turnstile.render(), que es lo único
+  // que turnstile.reset() reconoce de forma confiable — con el id del
+  // contenedor a veces no encuentra el widget y lanza una excepción.
+  const containerRef = useRef<HTMLDivElement>(null);
+  const widgetIdRef = useRef<string | null>(null);
+  const [turnstileReady, setTurnstileReady] = useState(false);
+
+  useEffect(() => {
+    if (!turnstileReady || !containerRef.current || widgetIdRef.current) {
+      return;
+    }
+    try {
+      widgetIdRef.current = window.turnstile?.render(containerRef.current, {
+        sitekey: turnstileSiteKey,
+        theme: "dark",
+      }) ?? null;
+    } catch (err) {
+      console.error("No se pudo renderizar el widget de Turnstile:", err);
+    }
+  }, [turnstileReady]);
+
+  // El token es de un solo uso: tras CUALQUIER resultado (éxito o rechazo)
+  // hay que pedir uno nuevo para el siguiente intento. Vive en un efecto
+  // (no en el ajuste de estado de arriba) para que, si turnstile.reset()
+  // llegara a lanzar, el try/catch lo atrape sin tumbar el render — nunca
+  // debe romper la página (bug reportado).
+  const isFirstStateRender = useRef(true);
+  useEffect(() => {
+    if (isFirstStateRender.current) {
+      isFirstStateRender.current = false;
+      return;
+    }
+    const widgetId = widgetIdRef.current;
+    if (!widgetId) return;
+    try {
+      window.turnstile?.reset(widgetId);
+    } catch (err) {
+      console.error("No se pudo reiniciar el widget de Turnstile:", err);
+    }
+  }, [state]);
+
   const errors = state.fieldErrors ?? {};
 
   return (
     <div>
+      {/* render=explicit: lo renderizamos nosotros mismos (ver useEffect
+          arriba) para quedarnos con un widgetId real, en vez de dejar que
+          Turnstile escanee el DOM por su cuenta. */}
+      <Script
+        src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+        strategy="afterInteractive"
+        onLoad={() => setTurnstileReady(true)}
+      />
+
       {!expanded && (
         <button
           type="button"
@@ -141,6 +203,8 @@ export default function CommentForm({
                   <p className="mt-1 text-xs text-gold">{errors.content}</p>
                 )}
               </div>
+
+              <div ref={containerRef} />
 
               {state.error && (
                 <p className="rounded-soft border border-gold/30 bg-surface px-4 py-3 text-sm text-gold">

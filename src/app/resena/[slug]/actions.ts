@@ -5,6 +5,15 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getClientIp, hashIp } from "@/lib/ipHash";
 import { isBlocked } from "@/lib/moderation";
+import { verifyTurnstileToken } from "@/lib/turnstile/verify";
+import {
+  commentsPerHourLimit,
+  commentsPerMinuteLimit,
+  ratingsPerMinuteLimit,
+} from "@/lib/rateLimit";
+
+const RATE_LIMIT_MESSAGE =
+  "Estás yendo demasiado rápido. Espera un momento y vuelve a intentarlo.";
 
 export type RatingState = { error: string | null };
 
@@ -21,28 +30,44 @@ export async function submitRating(
     return { error: "No se pudo identificar tu voto. Recarga la página." };
   }
 
-  const supabase = await createClient();
-  const ip = await getClientIp();
-  const ipHash = hashIp(ip);
+  // Todo lo que sigue toca red (Upstash, Supabase): nunca debe escapar como
+  // excepción — un throw en una server action rompe el renderizado de toda
+  // la página en vez de devolver un error al formulario (§3.7).
+  try {
+    const ip = await getClientIp();
 
-  // Upsert por (review_id, voter_token, target_type) — UNIQUE en la base
-  // (0001_schema.sql): votar de nuevo actualiza la fila, no la duplica.
-  const { error } = await supabase.from("ratings").upsert(
-    {
-      review_id: reviewId,
-      target_type: targetType,
-      score,
-      voter_token: voterToken,
-      ip_hash: ipHash,
-    },
-    { onConflict: "review_id,voter_token,target_type" },
-  );
+    // Rate limiting (§3.7b, §4.4): 20/min por IP. Sin CAPTCHA aquí — uno
+    // por voto sería insoportable; esto es lo que frena el abuso automatizado.
+    const { success: withinLimit } = await ratingsPerMinuteLimit.limit(ip);
+    if (!withinLimit) {
+      return { error: RATE_LIMIT_MESSAGE };
+    }
 
-  if (error) {
-    return { error: "No se pudo guardar tu calificación." };
+    const supabase = await createClient();
+    const ipHash = hashIp(ip);
+
+    // Upsert por (review_id, voter_token, target_type) — UNIQUE en la base
+    // (0001_schema.sql): votar de nuevo actualiza la fila, no la duplica.
+    const { error } = await supabase.from("ratings").upsert(
+      {
+        review_id: reviewId,
+        target_type: targetType,
+        score,
+        voter_token: voterToken,
+        ip_hash: ipHash,
+      },
+      { onConflict: "review_id,voter_token,target_type" },
+    );
+
+    if (error) {
+      return { error: "No se pudo guardar tu calificación." };
+    }
+
+    return { error: null };
+  } catch (err) {
+    console.error("submitRating error:", err);
+    return { error: "No se pudo guardar tu calificación. Intenta de nuevo." };
   }
-
-  return { error: null };
 }
 
 const commentSchema = z.object({
@@ -100,54 +125,96 @@ export async function submitComment(
     return { error: "Revisa los campos marcados.", fieldErrors };
   }
 
-  // §3.7: el filtro de moderación es SOLO para comentarios de visitantes,
-  // nunca para el texto de la reseña que escribe Meli.
-  if (isBlocked(parsed.data.content)) {
+  // Todo lo que sigue toca red (Upstash, Cloudflare, Supabase): nunca debe
+  // escapar como excepción. Un throw en una server action rompe el
+  // renderizado de toda la página ("This page couldn't load") en vez de
+  // devolver un error al formulario — y con eso se pierde el texto que
+  // escribió la persona, justo lo que §3.7 prohíbe.
+  try {
+    const ip = await getClientIp();
+
+    // Rate limiting (§3.7b, §4.4): 3/min y 20/hora por IP. Antes que el
+    // CAPTCHA porque es más barato (Redis) que una llamada a la API de
+    // Cloudflare, y protege el endpoint aunque el token sí sea válido.
+    const [{ success: withinMinute }, { success: withinHour }] =
+      await Promise.all([
+        commentsPerMinuteLimit.limit(ip),
+        commentsPerHourLimit.limit(ip),
+      ]);
+    if (!withinMinute || !withinHour) {
+      return { error: RATE_LIMIT_MESSAGE };
+    }
+
+    // Turnstile (§3.7b): verificación EN EL SERVIDOR contra la API de
+    // Cloudflare. Nunca basta con que el widget se haya resuelto en el
+    // cliente — un bot puede saltarse el JS del navegador y enviar el
+    // formulario directamente sin haber resuelto nada. verifyTurnstileToken
+    // nunca lanza (ver turnstile/verify.ts): una red caída cuenta como
+    // CAPTCHA no resuelto, no como error del servidor.
+    const turnstileToken = formData.get("cf-turnstile-response");
+    const captchaOk =
+      typeof turnstileToken === "string" &&
+      turnstileToken.length > 0 &&
+      (await verifyTurnstileToken(turnstileToken, ip));
+    if (!captchaOk) {
+      return {
+        error:
+          "No pudimos verificar que eres una persona. Vuelve a intentarlo.",
+      };
+    }
+
+    // §3.7: el filtro de moderación es SOLO para comentarios de visitantes,
+    // nunca para el texto de la reseña que escribe Meli.
+    if (isBlocked(parsed.data.content)) {
+      return {
+        error:
+          "Tu comentario incluye lenguaje que no permitimos aquí. Ajústalo e inténtalo de nuevo.",
+      };
+    }
+
+    const supabase = await createClient();
+    const ipHash = hashIp(ip);
+
+    // Antispam adicional sin servicios externos (§3.7b): mismo texto exacto
+    // ya publicado en esta reseña.
+    const { data: duplicate } = await supabase
+      .from("comments")
+      .select("id")
+      .eq("review_id", reviewId)
+      .eq("content", parsed.data.content)
+      .maybeSingle();
+
+    if (duplicate) {
+      return { error: "Ese comentario ya está publicado." };
+    }
+
+    // §3.2 (0005): se guarda para poder mostrar, junto al alias, las
+    // estrellas que esta misma persona le dio a la obra — nunca se expone
+    // tal cual, ver el comentario en la migración.
+    const voterToken = formData.get("voterToken");
+
+    const { error } = await supabase.from("comments").insert({
+      review_id: reviewId,
+      alias: parsed.data.alias,
+      content: parsed.data.content,
+      ip_hash: ipHash,
+      voter_token:
+        typeof voterToken === "string" && voterToken ? voterToken : null,
+    });
+
+    if (error) {
+      return { error: "No se pudo publicar tu comentario. Intenta de nuevo." };
+    }
+
+    revalidatePath(`/resena/${slug}`);
+    return { error: null, success: true };
+  } catch (err) {
+    console.error("submitComment error:", err);
     return {
       error:
-        "Tu comentario incluye lenguaje que no permitimos aquí. Ajústalo e inténtalo de nuevo.",
+        "Algo salió mal al publicar tu comentario. Intenta de nuevo en unos segundos.",
     };
   }
-
-  const supabase = await createClient();
-  const ip = await getClientIp();
-  const ipHash = hashIp(ip);
-
-  // Antispam sin servicios externos (§3.7b): mismo texto exacto ya
-  // publicado en esta reseña. CAPTCHA (Turnstile/hCaptcha) y rate
-  // limiting por IP con Upstash quedan anotados para Fase 3 — ver
-  // CLAUDE.md §3.7b y §4.4. Sin ellos, esto sigue siendo la única
-  // barrera real: la policy de INSERT en comments acepta anon a propósito.
-  const { data: duplicate } = await supabase
-    .from("comments")
-    .select("id")
-    .eq("review_id", reviewId)
-    .eq("content", parsed.data.content)
-    .maybeSingle();
-
-  if (duplicate) {
-    return { error: "Ese comentario ya está publicado." };
-  }
-
-  // §3.2 (0005): se guarda para poder mostrar, junto al alias, las
-  // estrellas que esta misma persona le dio a la obra — nunca se expone
-  // tal cual, ver el comentario en la migración.
-  const voterToken = formData.get("voterToken");
-
-  const { error } = await supabase.from("comments").insert({
-    review_id: reviewId,
-    alias: parsed.data.alias,
-    content: parsed.data.content,
-    ip_hash: ipHash,
-    voter_token: typeof voterToken === "string" && voterToken ? voterToken : null,
-  });
-
-  if (error) {
-    return { error: "No se pudo publicar tu comentario. Intenta de nuevo." };
-  }
-
-  revalidatePath(`/resena/${slug}`);
-  return { error: null, success: true };
 }
 
 export async function toggleCommentHidden(
