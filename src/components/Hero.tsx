@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AtmosphericImage from "@/components/ui/AtmosphericImage";
 import { IMAGES } from "@/lib/images";
 
@@ -50,12 +51,18 @@ export default function Hero() {
         </p>
 
         <div className="flex gap-4">
-          <button className="rounded-soft bg-parchment px-6 py-3 text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)]">
+          <Link
+            href="/resenas"
+            className="rounded-soft bg-parchment px-6 py-3 text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)]"
+          >
             Explorar reseñas ✦
-          </button>
-          <button className="rounded-soft border border-gold/40 bg-transparent px-6 py-3 text-sm text-cream transition-colors duration-300 hover:border-gold/70">
+          </Link>
+          <Link
+            href="/recomendaciones"
+            className="rounded-soft border border-gold/40 bg-transparent px-6 py-3 text-sm text-cream transition-colors duration-300 hover:border-gold/70"
+          >
             Recomendaciones
-          </button>
+          </Link>
         </div>
       </div>
     </section>

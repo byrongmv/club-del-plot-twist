@@ -1,3 +1,4 @@
+import Link from "next/link";
 import AtmosphericImage from "@/components/ui/AtmosphericImage";
 import { IMAGES } from "@/lib/images";
 import type { ImageAsset } from "@/lib/images";
@@ -10,14 +11,22 @@ function WorldCard({
   title,
   description,
   cta,
+  href,
 }: {
   background: ImageAsset;
   title: string;
   description: string;
   cta: string;
+  href: string;
 }) {
   return (
-    <div className="group relative h-full overflow-hidden rounded-card">
+    // Toda la tarjeta navega (§ tarjetas clicables) — el "botón" de abajo
+    // es un <span>, no un <button>: un <button> anidado dentro de este
+    // <a> sería HTML inválido y le robaría el clic al Link.
+    <Link
+      href={href}
+      className="group relative block h-full overflow-hidden rounded-card"
+    >
       <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
         <AtmosphericImage asset={background} sizes="50vw" />
       </div>
@@ -29,11 +38,11 @@ function WorldCard({
       <div className="relative flex h-full flex-col justify-end gap-2 p-6">
         <h3 className="font-display text-2xl text-cream">{title}</h3>
         <p className="text-sm text-sand">{description}</p>
-        <button className="mt-2 w-fit rounded-soft border border-line bg-ink/40 px-4 py-2 text-sm text-cream transition-colors duration-300 hover:border-gold/40">
+        <span className="mt-2 w-fit rounded-soft border border-line bg-ink/40 px-4 py-2 text-sm text-cream transition-colors duration-300 group-hover:border-gold/40">
           {cta}
-        </button>
+        </span>
       </div>
-    </div>
+    </Link>
   );
 }
 
@@ -50,12 +59,14 @@ export default function NextWorldSection() {
           title="Libros"
           description="Historias que viven en páginas."
           cta="Explorar libros →"
+          href="/libros"
         />
         <WorldCard
           background={IMAGES.movieCardBackground}
           title="Películas"
           description="Historias que cobran vida en pantalla."
           cta="Explorar películas →"
+          href="/peliculas"
         />
       </div>
     </div>
