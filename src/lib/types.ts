@@ -10,10 +10,3 @@ export type Review = {
   rating: number;
   cover: ImageAsset;
 };
-
-export type ActivityItem = {
-  name: string;
-  line1: string;
-  workTitle: string;
-  time: string;
-};

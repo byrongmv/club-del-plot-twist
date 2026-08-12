@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  useActionState,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import { getVoterToken } from "@/lib/voterToken";
 import type { CommentState } from "./actions";
 
@@ -31,25 +25,47 @@ export default function CommentForm({
   // action aunque la acción solo devuelva un error.
   const [alias, setAlias] = useState("");
   const [content, setContent] = useState("");
+
+  // voterToken (localStorage) y loadedAt (Date.now()) son impuros — nunca
+  // se calculan durante el render (rompería SSR/hidratación: el servidor
+  // y el cliente sacarían valores distintos) ni dentro de un efecto
+  // (dispara un setState síncrono innecesario). Se arman en handleExpand,
+  // que es un event handler real — ahí llamarlos es normal y seguro. Los
+  // campos del formulario no son alcanzables mientras está colapsado, así
+  // que "al expandir" es exactamente el momento en que hacen falta — de
+  // paso, esto vuelve más estricto el chequeo de "tiempo mínimo" (§3.7b):
+  // antes se contaba desde que cargó la página entera, ahora desde que el
+  // formulario realmente aparece.
   const [voterToken, setVoterToken] = useState("");
-  const loadedAtRef = useRef(Date.now());
+  const [loadedAt, setLoadedAt] = useState<number | undefined>(undefined);
 
   // Empieza colapsado (mejoras UX): un rechazo del servidor NUNCA lo
-  // colapsa — expanded solo cambia aquí y en el efecto de éxito de abajo.
+  // colapsa — expanded solo cambia acá y en el ajuste de estado de abajo.
   const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
+  function handleExpand() {
     setVoterToken(getVoterToken());
-  }, []);
+    setLoadedAt(Date.now());
+    setExpanded(true);
+  }
 
-  useEffect(() => {
+  // Limpia el formulario cuando un envío tiene éxito — a propósito NO es
+  // un useEffect: es el patrón que React documenta para "ajustar estado
+  // en respuesta a un cambio" sin efecto (react.dev, "You Might Not Need
+  // an Effect"). `state` cambia de identidad cada vez que la Server
+  // Action resuelve; lastHandledState evita que esto se repita en un
+  // render posterior que no trae un resultado nuevo. Si el envío fue
+  // rechazado, esta rama ni se activa: alias/content/expanded quedan tal
+  // cual, el texto se conserva (§3.7).
+  const [lastHandledState, setLastHandledState] = useState(state);
+  if (state !== lastHandledState) {
+    setLastHandledState(state);
     if (state.success) {
       setAlias("");
       setContent("");
-      loadedAtRef.current = Date.now();
       setExpanded(false);
     }
-  }, [state]);
+  }
 
   const errors = state.fieldErrors ?? {};
 
@@ -58,7 +74,7 @@ export default function CommentForm({
       {!expanded && (
         <button
           type="button"
-          onClick={() => setExpanded(true)}
+          onClick={handleExpand}
           className="w-fit rounded-soft border border-line px-6 py-3 text-sm text-cream transition-colors duration-300 hover:border-gold/40 hover:text-gold"
         >
           Comentar ✦
@@ -78,7 +94,7 @@ export default function CommentForm({
                 className="sr-only"
                 aria-hidden="true"
               />
-              <input type="hidden" name="loadedAt" value={loadedAtRef.current} />
+              <input type="hidden" name="loadedAt" value={loadedAt ?? ""} />
               <input type="hidden" name="voterToken" value={voterToken} />
 
               {/* §mejoras UX: comentario y calificaciones van juntos, como
