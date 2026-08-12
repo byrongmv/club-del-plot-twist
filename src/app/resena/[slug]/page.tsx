@@ -11,6 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 import { excerpt } from "@/lib/text";
 import InteractiveStarRating from "./InteractiveStarRating";
 import CommentForm from "./CommentForm";
+import ShareButtons from "./ShareButtons";
 import { submitComment, toggleCommentHidden } from "./actions";
 
 type ReviewPageProps = {
@@ -179,10 +180,25 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
             <div className="whitespace-pre-line font-display text-lg leading-loose text-cream">
               {review.review_text}
             </div>
+
+            {/* Compartir (§3.5): al final de la reseña, discreto — no
+                compite con el texto. */}
+            <div className="mt-10 border-t border-line/40 pt-6">
+              <ShareButtons
+                slug={review.slug}
+                cardData={{
+                  title: review.title,
+                  author: review.author,
+                  mediaType,
+                  coverUrl: review.cover_image_url,
+                  adminRating: review.admin_rating ?? 0,
+                  excerptText: excerpt(review.review_text ?? "", 280),
+                  displayName: review.display_name,
+                }}
+              />
+            </div>
           </div>
 
-          {/* Descargar como imagen y copiar enlace quedan para después —
-              el espacio de esta sección ya está reservado para eso. */}
           <SectionDivider />
 
           <div className="mx-auto max-w-prose">
