@@ -12,6 +12,7 @@ const TREATMENT_CLASS: Record<NonNullable<ImageAsset["treatment"]>, string> = {
   card: "treat-card",
   cover: "treat-cover",
   avatar: "treat-avatar",
+  portrait: "treat-portrait",
   none: "",
 };
 

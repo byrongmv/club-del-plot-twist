@@ -166,6 +166,7 @@ Definir en `globals.css` como clases utilitarias:
 | `treat-card` | fondos de tarjetas grandes | oscurecer medio, calidez media |
 | `treat-cover` | portadas y pósters | leve calidez, mantener legibilidad |
 | `treat-avatar` | fotos de usuarios | mínimo, solo unificar temperatura |
+| `treat-portrait` | fotografías grandes sin texto encima (carrusel de Meli, §3.10) | calidez fotográfica leve, sin el oscurecido fuerte de `treat-hero` |
 
 Implementados con `filter: brightness() contrast() saturate() sepia()` y una capa
 de overlay cálido en `::after` cuando haga falta más calidez de la que da `sepia`.

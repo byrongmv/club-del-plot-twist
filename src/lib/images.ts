@@ -1,4 +1,10 @@
-export type Treatment = "hero" | "card" | "cover" | "avatar" | "none";
+export type Treatment =
+  | "hero"
+  | "card"
+  | "cover"
+  | "avatar"
+  | "portrait"
+  | "none";
 
 export type ImageAsset = {
   src: string;
@@ -44,6 +50,34 @@ export const IMAGES = {
     treatment: "cover",
     focal: "center",
   },
+  // Pendiente: fotografías reales de Meli en public/images/meli/ (§3.10).
+  // Hasta entonces cada una cae al placeholder de AtmosphericImage.
+  meliPhotos: [
+    {
+      src: "/images/meli/meli-1.jpg",
+      alt: "Meli, foto 1",
+      treatment: "portrait",
+      focal: "center",
+    },
+    {
+      src: "/images/meli/meli-2.jpg",
+      alt: "Meli, foto 2",
+      treatment: "portrait",
+      focal: "center",
+    },
+    {
+      src: "/images/meli/meli-3.jpg",
+      alt: "Meli, foto 3",
+      treatment: "portrait",
+      focal: "center",
+    },
+    {
+      src: "/images/meli/meli-4.jpg",
+      alt: "Meli, foto 4",
+      treatment: "portrait",
+      focal: "center",
+    },
+  ] satisfies ImageAsset[],
   reviewCovers: {
     "evelyn-hugo": {
       src: "/images/covers/evelyn-hugo.jpg",
@@ -72,4 +106,4 @@ export const IMAGES = {
       focal: "center",
     },
   },
-} satisfies Record<string, ImageAsset | Record<string, ImageAsset>>;
+} satisfies Record<string, ImageAsset | ImageAsset[] | Record<string, ImageAsset>>;

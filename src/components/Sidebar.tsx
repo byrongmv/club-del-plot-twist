@@ -19,9 +19,7 @@ const navItems = [
   { label: "Libros", icon: Library, href: "/libros" },
   { label: "Películas", icon: Clapperboard, href: "/peliculas" },
   { label: "Recomendaciones", icon: Star, href: "/recomendaciones" },
-  // Mi Club y Únete al club quedan para después (§3.9, §3.10) — llevan su
-  // propio trabajo (perfil público, redes sociales pendientes).
-  { label: "Mi Club", icon: Users, href: "#" },
+  { label: "Mi Club", icon: Users, href: "/mi-club" },
   { label: "Sobre nosotros", icon: Info, href: "/sobre-nosotros" },
 ];
 
@@ -42,8 +40,7 @@ export default function Sidebar() {
           <ul className="flex flex-col gap-0.5">
             {navItems.map(({ label, icon: Icon, href }) => {
               const active =
-                href !== "#" &&
-                (href === "/" ? pathname === "/" : pathname.startsWith(href));
+                href === "/" ? pathname === "/" : pathname.startsWith(href);
               return (
                 <li key={label}>
                   <Link
@@ -94,9 +91,12 @@ export default function Sidebar() {
           Forma parte de nuestra comunidad y comparte tu pasión por las
           historias.
         </p>
-        <button className="mt-4 w-full rounded-soft bg-parchment py-2 text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)]">
+        <Link
+          href="/unete"
+          className="mt-4 block w-full rounded-soft bg-parchment py-2 text-center text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)]"
+        >
           Quiero unirme ✦
-        </button>
+        </Link>
       </div>
 
       <Link

@@ -46,6 +46,21 @@ body {
   filter: brightness(1) contrast(1) saturate(1.02) sepia(0.03);
 }
 
+/* Fotografías grandes sin texto superpuesto (carrusel de Meli, §3.10):
+   calidez fotográfica leve, sin el oscurecido fuerte de treat-hero, que
+   está calibrado para que un título se lea encima. */
+.treat-portrait {
+  filter: brightness(0.92) contrast(1.03) saturate(1.08) sepia(0.06);
+}
+
+/* Carrusel de Meli (§3.10) */
+.carousel-slide {
+  transition:
+    transform 650ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 650ms cubic-bezier(0.4, 0, 0.2, 1),
+    filter 650ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 .scrollbar-hide {
   scrollbar-width: none;
   -ms-overflow-style: none;

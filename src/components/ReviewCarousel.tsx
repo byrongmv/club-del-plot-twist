@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import ReviewCard from "@/components/ReviewCard";
+import CarouselArrowButton from "@/components/ui/CarouselArrowButton";
 import type { Review } from "@/lib/types";
 
 const CARD_WIDTH = 245;
@@ -52,14 +52,12 @@ export default function ReviewCarousel({ reviews }: { reviews: Review[] }) {
       ) : (
         <div className="relative mt-6">
           {canScrollLeft && (
-            <button
-              type="button"
-              aria-label="Reseñas anteriores"
+            <CarouselArrowButton
+              direction="left"
+              label="Reseñas anteriores"
               onClick={() => scrollByCard(-1)}
-              className="absolute left-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-cream transition-colors duration-300 hover:border-gold/40"
-            >
-              <ChevronLeft size={20} />
-            </button>
+              className="absolute left-2 top-1/2 z-10 -translate-y-1/2"
+            />
           )}
 
           <div
@@ -78,14 +76,12 @@ export default function ReviewCarousel({ reviews }: { reviews: Review[] }) {
           </div>
 
           {canScrollRight && (
-            <button
-              type="button"
-              aria-label="Reseñas siguientes"
+            <CarouselArrowButton
+              direction="right"
+              label="Reseñas siguientes"
               onClick={() => scrollByCard(1)}
-              className="absolute right-2 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-line bg-surface text-cream transition-colors duration-300 hover:border-gold/40"
-            >
-              <ChevronRight size={20} />
-            </button>
+              className="absolute right-2 top-1/2 z-10 -translate-y-1/2"
+            />
           )}
         </div>
       )}
