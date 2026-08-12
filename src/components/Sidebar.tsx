@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Home,
   BookOpen,
@@ -11,16 +14,20 @@ import {
 } from "lucide-react";
 
 const navItems = [
-  { label: "Inicio", icon: Home, href: "/", active: true },
-  { label: "Reseñas", icon: BookOpen, href: "#" },
-  { label: "Libros", icon: Library, href: "#" },
-  { label: "Películas", icon: Clapperboard, href: "#" },
-  { label: "Recomendaciones", icon: Star, href: "#" },
+  { label: "Inicio", icon: Home, href: "/" },
+  { label: "Reseñas", icon: BookOpen, href: "/resenas" },
+  { label: "Libros", icon: Library, href: "/libros" },
+  { label: "Películas", icon: Clapperboard, href: "/peliculas" },
+  { label: "Recomendaciones", icon: Star, href: "/recomendaciones" },
+  // Mi Club y Únete al club quedan para después (§3.9, §3.10) — llevan su
+  // propio trabajo (perfil público, redes sociales pendientes).
   { label: "Mi Club", icon: Users, href: "#" },
-  { label: "Sobre nosotros", icon: Info, href: "#" },
+  { label: "Sobre nosotros", icon: Info, href: "/sobre-nosotros" },
 ];
 
 export default function Sidebar() {
+  const pathname = usePathname();
+
   return (
     <aside className="fixed inset-y-0 left-0 flex w-[230px] flex-col border-r border-line bg-sidebar p-6 pb-10">
       <div>
@@ -33,21 +40,26 @@ export default function Sidebar() {
 
         <nav className="mt-8">
           <ul className="flex flex-col gap-0.5">
-            {navItems.map(({ label, icon: Icon, href, active }) => (
-              <li key={label}>
-                <Link
-                  href={href}
-                  className={
-                    active
-                      ? "flex items-center gap-3 rounded-soft border-l-2 border-gold bg-surface px-3 py-1.5 text-xs text-cream"
-                      : "flex items-center gap-3 rounded-soft px-3 py-1.5 text-xs text-sand transition-colors duration-300 hover:bg-surface hover:text-cream"
-                  }
-                >
-                  <Icon size={18} />
-                  {label}
-                </Link>
-              </li>
-            ))}
+            {navItems.map(({ label, icon: Icon, href }) => {
+              const active =
+                href !== "#" &&
+                (href === "/" ? pathname === "/" : pathname.startsWith(href));
+              return (
+                <li key={label}>
+                  <Link
+                    href={href}
+                    className={
+                      active
+                        ? "flex items-center gap-3 rounded-soft border-l-2 border-gold bg-surface px-3 py-1.5 text-xs text-cream"
+                        : "flex items-center gap-3 rounded-soft px-3 py-1.5 text-xs text-sand transition-colors duration-300 hover:bg-surface hover:text-cream"
+                    }
+                  >
+                    <Icon size={18} />
+                    {label}
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
         </nav>
       </div>
