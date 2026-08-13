@@ -1,14 +1,36 @@
 "use client";
 
-import { useActionState, useState, type ChangeEvent, type FormEvent } from "react";
+import { useActionState, useState, type ChangeEvent } from "react";
 import { Star } from "lucide-react";
 import {
   reviewFormSchema,
+  MAX_COVER_BYTES,
+  ALLOWED_COVER_TYPES,
   type MediaType,
   type SaveReviewState,
 } from "@/lib/reviewSchema";
+import { compressCoverImage, formatBytes } from "@/lib/compressImage";
 
 const initialState: SaveReviewState = { error: null };
+
+const MAX_COVER_MB = MAX_COVER_BYTES / (1024 * 1024);
+const ALLOWED_COVER_TYPES_LIST: readonly string[] = ALLOWED_COVER_TYPES;
+
+// Mismo chequeo que validateCoverFile en el servidor (reviewStorage.ts),
+// pero ANTES de enviar el formulario: Next.js corta el body de una Server
+// Action bastante antes de que el archivo llegue a esa validación (ver
+// next.config.ts) — sin esto, una portada grande rompía la página entera
+// en vez de mostrar un error en el formulario.
+function validateCoverClientSide(file: File): string | undefined {
+  if (file.size > MAX_COVER_BYTES) {
+    const actualMB = (file.size / (1024 * 1024)).toFixed(1);
+    return `La portada pesa ${actualMB} MB y el máximo son ${MAX_COVER_MB} MB.`;
+  }
+  if (!ALLOWED_COVER_TYPES_LIST.includes(file.type)) {
+    return "Usa JPG, PNG o WEBP.";
+  }
+  return undefined;
+}
 
 type FieldErrors = Record<string, string>;
 
@@ -61,18 +83,104 @@ export default function ReviewForm({
     initial?.coverUrl ?? null,
   );
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
+  const [compressionStatus, setCompressionStatus] = useState<
+    "idle" | "compressing" | "done"
+  >("idle");
+  const [compressionInfo, setCompressionInfo] = useState<{
+    original: string;
+    compressed: string;
+  } | null>(null);
+  // Única fuente de verdad para el archivo a subir — NO el <input> nativo.
+  // React resetea los inputs no controlados de un <form action={...}> tras
+  // CADA envío, incluso uno que termina en error (ver comentario más abajo
+  // en el componente): confirmado en vivo que esto pasa de forma
+  // prácticamente inmediata al despachar la Action, antes incluso de que
+  // el servidor responda. Un segundo intento (doble clic, un Enter
+  // implícito, un primer intento que falla por otra razón) leía el
+  // <input> ya vacío y mostraba "Sube una portada" aunque la vista previa
+  // y "Lista: ..." — que sí son estado de React — seguían mostrando la
+  // portada comprimida. Guardar el archivo en estado, igual que displayName
+  // o title, hace que sobreviva ese reset — es lo mismo que motivó volver
+  // controlados a los demás campos.
+  const [coverFile, setCoverFile] = useState<File | null>(null);
 
   // En edición, la portada es opcional: solo se reemplaza si se elige un
   // archivo nuevo. En creación es obligatoria.
   const coverRequired = mode === "create";
   const errors: FieldErrors = { ...clientErrors, ...state.fieldErrors };
+  const isCompressing = compressionStatus === "compressing";
 
-  function handleCoverChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    setCoverPreview(file ? URL.createObjectURL(file) : (initial?.coverUrl ?? null));
+  function setCoverError(message: string | undefined) {
+    setClientErrors((prev) => {
+      if (!message) {
+        if (!("cover" in prev)) return prev;
+        const rest = { ...prev };
+        delete rest.cover;
+        return rest;
+      }
+      return { ...prev, cover: message };
+    });
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleCoverChange(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    setCompressionInfo(null);
+
+    if (!file) {
+      setCoverFile(null);
+      setCoverPreview(initial?.coverUrl ?? null);
+      setCompressionStatus("idle");
+      setCoverError(undefined);
+      return;
+    }
+
+    setCoverPreview(URL.createObjectURL(file));
+    setCompressionStatus("compressing");
+    setCoverError(undefined);
+
+    // La compresión es comodidad, no un requisito (§4.3): si falla —
+    // formato raro, navegador sin createImageBitmap — se sigue con el
+    // archivo ORIGINAL tal cual y que la validación de siempre decida,
+    // en vez de dejar a alguien sin poder subir nada.
+    let fileToUse = file;
+    try {
+      const result = await compressCoverImage(file);
+      fileToUse = result.file;
+
+      setCoverPreview((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(result.file);
+      });
+      setCompressionInfo({
+        original: formatBytes(result.originalBytes),
+        compressed: formatBytes(result.compressedBytes),
+      });
+    } catch (err) {
+      console.error("No se pudo comprimir la portada:", err);
+    }
+
+    // El archivo (comprimido, o el original si la compresión falló) queda
+    // en estado — es lo único que validatedFormAction usa para decidir y
+    // para armar el envío, nunca el <input> directamente.
+    setCoverFile(fileToUse);
+    setCompressionStatus("done");
+    // Solo rechaza si, incluso comprimida, sigue pasándose del límite —
+    // en la práctica casi nunca (§4.3).
+    setCoverError(validateCoverClientSide(fileToUse));
+  }
+
+  // 🔴 NO usar onSubmit + event.preventDefault() para bloquear esto: cuando
+  // <form action={fn}> recibe una función, React la corre en una Transition
+  // aparte de onSubmit — son dos mecanismos independientes (react.dev,
+  // referencia de <form>). preventDefault() solo cancela la recarga nativa
+  // de página, NUNCA evita que la Action se dispare. Con eso, la validación
+  // de portada "funcionaba" (mostraba el error) pero la Action se enviaba
+  // igual por detrás — y para un archivo que excede el bodySizeLimit de
+  // Next.js, esa llamada falla en el fetch interno de React sin tocar
+  // `state`: nada visible cambia, exactamente el bug reportado ("no pasa
+  // absolutamente nada"). La única forma real de impedir el envío es
+  // envolver la Action misma y decidir ADENTRO si se llama a `formAction`.
+  function validatedFormAction(formData: FormData) {
     const result = reviewFormSchema.safeParse({
       displayName,
       mediaType,
@@ -90,19 +198,35 @@ export default function ReviewForm({
       }
     }
 
-    if (coverRequired) {
-      const cover = new FormData(event.currentTarget).get("cover");
-      if (!(cover instanceof File) || cover.size === 0) {
-        nextErrors.cover = "Sube una portada.";
-      }
+    // coverFile (estado), NUNCA formData.get("cover"): el <input> nativo ya
+    // puede estar vacío para cuando esto corre — ver el comentario en la
+    // declaración de coverFile más arriba.
+    const cover = coverFile && coverFile.size > 0 ? coverFile : null;
+
+    if (coverRequired && !cover) {
+      nextErrors.cover = "Sube una portada.";
+    } else if (cover) {
+      // En edición la portada es opcional, pero si SÍ se eligió una nueva
+      // (aquí o antes, en handleCoverChange) igual tiene que cumplir el
+      // límite — no solo cuando es obligatoria.
+      const coverError = validateCoverClientSide(cover);
+      if (coverError) nextErrors.cover = coverError;
     }
 
     if (Object.keys(nextErrors).length > 0) {
-      event.preventDefault();
       setClientErrors(nextErrors);
-      return;
+      return; // formAction NUNCA se llama — sin esto no hay bloqueo real.
     }
+
     setClientErrors({});
+    // El <input> nativo puede estar desincronizado (mismo motivo de
+    // arriba) — se fuerza el archivo correcto en el FormData antes de
+    // enviarlo, así ambos botones (borrador y publicar) parten del mismo
+    // FormData y del mismo archivo, tomado siempre de React.
+    if (cover) {
+      formData.set("cover", cover);
+    }
+    formAction(formData);
   }
 
   // El intent enviado es siempre el status destino ("draft" o
@@ -118,8 +242,7 @@ export default function ReviewForm({
 
   return (
     <form
-      action={formAction}
-      onSubmit={handleSubmit}
+      action={validatedFormAction}
       noValidate
       className="flex flex-col gap-12"
     >
@@ -157,6 +280,14 @@ export default function ReviewForm({
           {mode === "edit" && (
             <p className="mt-2 text-[11px] text-sand">
               Se conserva la actual salvo que elijas otra.
+            </p>
+          )}
+          {compressionStatus === "compressing" && (
+            <p className="mt-2 text-xs text-sand">Optimizando imagen…</p>
+          )}
+          {compressionStatus === "done" && compressionInfo && !errors.cover && (
+            <p className="mt-2 text-xs text-sand">
+              Lista: {compressionInfo.original} → {compressionInfo.compressed}
             </p>
           )}
           {errors.cover && (
@@ -288,7 +419,7 @@ export default function ReviewForm({
           type="submit"
           name="intent"
           value="draft"
-          disabled={isPending}
+          disabled={isPending || isCompressing || Boolean(errors.cover)}
           className="rounded-soft border border-gold/30 px-6 py-3 text-sm text-cream transition-colors duration-300 hover:border-gold/60 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {draftLabel}
@@ -297,12 +428,22 @@ export default function ReviewForm({
           type="submit"
           name="intent"
           value="published"
-          disabled={isPending}
+          disabled={isPending || isCompressing || Boolean(errors.cover)}
           className="rounded-soft bg-parchment px-8 py-3 text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isPending ? "Guardando…" : publishedLabel}
         </button>
       </div>
+      {errors.cover && (
+        <p className="text-xs text-sand">
+          No se puede guardar hasta corregir la portada (arriba).
+        </p>
+      )}
+      {!errors.cover && isCompressing && (
+        <p className="text-xs text-sand">
+          Esperando a que termine de optimizarse la portada…
+        </p>
+      )}
     </form>
   );
 }

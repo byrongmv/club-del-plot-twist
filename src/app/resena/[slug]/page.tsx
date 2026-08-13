@@ -1,6 +1,7 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import AtmosphericImage from "@/components/ui/AtmosphericImage";
@@ -122,6 +123,12 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
     review.id,
     review.slug,
   );
+
+  // El nonce del CSP (§4.4, proxy.ts): sin pasárselo explícitamente al
+  // <Script> de Turnstile en CommentForm, script-src con 'strict-dynamic'
+  // lo bloquea — Next solo aplica el nonce automáticamente a SUS PROPIOS
+  // scripts, no a los de terceros.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
     <div className="flex min-h-screen">
@@ -280,6 +287,7 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
 
             <CommentForm
               action={boundSubmitComment}
+              nonce={nonce}
               ratings={
                 <>
                   <InteractiveStarRating

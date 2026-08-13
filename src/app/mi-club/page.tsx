@@ -3,6 +3,11 @@ import Header from "@/components/Header";
 import MeliCarousel from "@/components/MeliCarousel";
 import { MELI_HERO, MELI_SECTIONS } from "@/lib/meliContent";
 
+// Requerido por el CSP con nonce de proxy.ts (§4.4): sin esto, Next
+// prerenderiza esta página en build time, cuando no hay request (ni por
+// tanto nonce) para inyectar en sus scripts.
+export const dynamic = "force-dynamic";
+
 export default function MiClubPage() {
   return (
     <div className="flex min-h-screen">

@@ -2,6 +2,13 @@ import Link from "next/link";
 import { IMAGES } from "@/lib/images";
 import type { ImageAsset } from "@/lib/images";
 
+// Sin esto, Next prerenderiza esta página en build time: no hay request
+// (ni por tanto nonce) en ese momento, así que el CSP con nonce de
+// proxy.ts no podría inyectarse en sus scripts — quedaría bloqueada por
+// script-src (§4.4). Esta página en concreto no tiene nada dinámico que
+// mostrar; el costo es solo el de estático a dinámico, no una consulta de más.
+export const dynamic = "force-dynamic";
+
 function isImageAsset(
   value: ImageAsset | Record<string, ImageAsset>,
 ): value is ImageAsset {

@@ -4,7 +4,11 @@ import { MAX_COVER_BYTES, ALLOWED_COVER_TYPES } from "@/lib/reviewSchema";
 const ALLOWED_COVER_TYPES_LIST: readonly string[] = ALLOWED_COVER_TYPES;
 
 export function validateCoverFile(cover: File): string | null {
-  if (cover.size > MAX_COVER_BYTES) return "El límite es 2 MB.";
+  if (cover.size > MAX_COVER_BYTES) {
+    const actualMB = (cover.size / (1024 * 1024)).toFixed(1);
+    const maxMB = MAX_COVER_BYTES / (1024 * 1024);
+    return `La portada pesa ${actualMB} MB y el máximo son ${maxMB} MB.`;
+  }
   if (!ALLOWED_COVER_TYPES_LIST.includes(cover.type)) {
     return "Usa JPG, PNG o WEBP.";
   }

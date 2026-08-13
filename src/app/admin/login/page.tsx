@@ -1,5 +1,11 @@
 import LoginForm from "./LoginForm";
 
+// Requerido por el CSP con nonce de proxy.ts (§4.4): sin esto, Next
+// prerenderiza esta página en build time, cuando no hay request (ni por
+// tanto nonce) para inyectar en sus scripts — el login es además la
+// última página donde uno querría un bundle de React sin hidratar.
+export const dynamic = "force-dynamic";
+
 export default function AdminLoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center px-6">

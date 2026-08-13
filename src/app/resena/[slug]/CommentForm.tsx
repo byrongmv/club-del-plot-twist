@@ -17,12 +17,17 @@ const initialState: CommentState = { error: null };
 export default function CommentForm({
   action,
   ratings,
+  nonce,
 }: {
   action: (
     prevState: CommentState,
     formData: FormData,
   ) => Promise<CommentState>;
   ratings: ReactNode;
+  // CSP con nonce (§4.4, proxy.ts): script-src usa 'strict-dynamic', así
+  // que el <Script> de Turnstile de abajo necesita el nonce del request
+  // actual explícitamente — Next solo se lo aplica solo a sus propios scripts.
+  nonce?: string;
 }) {
   const [state, formAction, isPending] = useActionState(action, initialState);
 
@@ -130,6 +135,7 @@ export default function CommentForm({
       <Script
         src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
         strategy="afterInteractive"
+        nonce={nonce}
         onLoad={() => setTurnstileReady(true)}
       />
 

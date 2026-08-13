@@ -4,6 +4,11 @@ import PageHeader from "@/components/PageHeader";
 import { InstagramIcon, FacebookIcon } from "@/components/ui/SocialIcon";
 import { SOCIAL_LINKS } from "@/lib/social";
 
+// Requerido por el CSP con nonce de proxy.ts (§4.4): sin esto, Next
+// prerenderiza esta página en build time, cuando no hay request (ni por
+// tanto nonce) para inyectar en sus scripts.
+export const dynamic = "force-dynamic";
+
 const NETWORKS = [
   { key: "instagram" as const, label: "Instagram", Icon: InstagramIcon },
   { key: "facebook" as const, label: "Facebook", Icon: FacebookIcon },

@@ -3,8 +3,14 @@ import Header from "@/components/Header";
 import PageHeader from "@/components/PageHeader";
 
 // Contenido de ejemplo (§ instrucción explícita): Meli lo reemplaza
-// editando este archivo directamente — la página es estática, sin panel
-// de edición, así que no hace falta ninguna capa de CMS para esto.
+// editando este archivo directamente — no hace falta ninguna capa de CMS
+// para esto.
+//
+// force-dynamic requerido por el CSP con nonce de proxy.ts (§4.4): sin
+// esto, Next prerenderiza esta página en build time, cuando no hay
+// request (ni por tanto nonce) para inyectar en sus scripts.
+export const dynamic = "force-dynamic";
+
 export default function SobreNosotrosPage() {
   return (
     <div className="flex min-h-screen">

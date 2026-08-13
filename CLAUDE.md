@@ -573,8 +573,28 @@ construido por concatenación y prohibido pasar input de usuario a funciones `ra
 ### 4.3 Storage 🆕
 Bucket `covers`:
 - Políticas: INSERT/UPDATE/DELETE solo si `is_admin()`. SELECT público.
-- Límite de tamaño de archivo (ej. 2 MB) y allowlist de MIME types (`image/jpeg`, `image/png`, `image/webp`).
+- Límite de tamaño de archivo: **2 MB** (`MAX_COVER_BYTES`, `src/lib/reviewSchema.ts`) y allowlist
+  de MIME types (`image/jpeg`, `image/png`, `image/webp`).
 - Habilitar CORS para el dominio oficial (necesario para la exportación PNG).
+
+🔴 **Este límite de 2 MB tiene que ser ≤ el `bodySizeLimit` de Server Actions en
+`next.config.ts`**, o una portada válida (dentro del límite del bucket) nunca llega a subirse:
+Next.js corta el body de la petición ANTES de que nuestra validación la vea. Next.js recorta a
+1 MB por defecto — menos que los 2 MB de acá —, así que esto no es opcional, hay que subirlo
+explícitamente (`experimental.serverActions.bodySizeLimit`, ver `next.config.ts`; configurado
+en `3mb`: los 2 MB de portada más margen para el resto del formulario y el overhead de
+multipart/form-data). Si algún día se sube `MAX_COVER_BYTES`, revisar este valor también.
+
+🆕 **Compresión automática en el cliente** (`src/lib/compressImage.ts`, usada desde
+`ReviewForm.tsx`): una foto de cámara (5-15 MB) se redimensiona a ~1200px en su lado mayor y se
+recodifica a WebP (o JPEG si el navegador no sabe codificar WebP — Canvas cae a PNG en ese caso
+y se detecta por el `blob.type` real, nunca se asume) con calidad ~0.85, con
+`createImageBitmap(file, { imageOrientation: "from-image" })` para respetar la rotación EXIF de
+la cámara. El resultado reemplaza al archivo original en el `<input>` (vía `DataTransfer`) antes
+de enviar. Es comodidad, no seguridad — si falla (formato raro, navegador viejo) se sigue con el
+archivo original tal cual, y **la validación del servidor (`reviewStorage.ts`) sigue intacta**:
+alguien puede saltarse el JS y mandar un archivo grande directamente. WebP ya estaba en la
+allowlist de MIME types del bucket desde el principio (arriba) — no hizo falta tocar la política.
 
 ### 4.4 CORS, rate limiting y cabeceras
 
@@ -593,11 +613,30 @@ Route Handlers.
 **Cabeceras** en `next.config.js`: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy`, `Strict-Transport-Security`.
 
-⚠️ **CSP en Next.js — dos trampas conocidas:**
+⚠️ **CSP en Next.js — dos trampas conocidas (implementado y verificado en `src/proxy.ts`):**
 1. Next.js inyecta scripts inline; un CSP estricto rompe la app. Usar **nonce generado en
-   middleware** en vez de `'unsafe-inline'` para `script-src`.
-2. `html-to-image` necesita `img-src 'self' data: blob:` y `style-src` que permita inline,
-   o la exportación PNG falla en silencio. Probar la descarga **después** de aplicar el CSP.
+   proxy** (Next 16 renombró `middleware.ts` → `proxy.ts`) en vez de `'unsafe-inline'` para
+   `script-src`. El nonce solo se puede inyectar en renderizado **dinámico** — toda página sin
+   consulta a Supabase (que ya fuerza dinámico via `cookies()`) necesita su propio
+   `export const dynamic = "force-dynamic"` (`/mi-club`, `/unete`, `/sobre-nosotros`,
+   `/creditos`, `/admin/login`), si no queda prerenderizada en build time sin nonce que
+   inyectar y sus propios scripts quedan bloqueados. Un `<Script>` de terceros (Turnstile)
+   tampoco recibe el nonce automáticamente — hay que pasárselo a mano vía el prop `nonce`,
+   leyendo `(await headers()).get("x-nonce")` en el Server Component.
+2. 🔴 **`style-src` con nonce rompe la app entera, no solo la exportación a PNG** — esto es
+   más grave de lo que sugiere la redacción original de este punto. Confirmado en vivo: con
+   nonce en `style-src` (aunque se agregue `'unsafe-inline'` como respaldo), el navegador
+   **ignora ese `'unsafe-inline'`** apenas detecta el nonce en la misma directiva — no es
+   redundante, es el comportamiento real. React aplica el prop `style` vía la CSSOM en cada
+   render (no solo `html-to-image` al exportar), así que esto rompe con errores de consola en
+   **cualquier página** con un `style={{...}}` en algún componente (`AtmosphericImage`,
+   `MeliCarousel`, `ExportCard`...), no únicamente al descargar. No existe nonce para un
+   atributo `style="..."` inline — ninguna versión de la spec de CSP lo soporta, así que la
+   única solución real es dejar `style-src` **sin nonce**: `style-src 'self' 'unsafe-inline'`
+   (+ `style-src-attr 'unsafe-inline'` explícito). El nonce se reserva para `script-src`, que es
+   donde de verdad protege contra XSS. Probar la descarga **y cualquier página con estilos
+   calculados en JSX** después de aplicar el CSP — no alcanza con probar solo el botón de
+   descarga.
 
 ### 4.5 Validación y sanitización
 
