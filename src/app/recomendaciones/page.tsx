@@ -4,6 +4,7 @@ import PageHeader from "@/components/PageHeader";
 import ReviewGrid from "@/components/ReviewGrid";
 import Pagination from "@/components/Pagination";
 import { getPublishedReviews } from "@/lib/reviews";
+import { pageParamSchema } from "@/lib/paramsSchema";
 
 // Interpretación actual de "lo que Meli más recomienda": las reseñas con
 // admin_rating de 5 estrellas (§ CLAUDE.md). Si más adelante se quiere un
@@ -14,7 +15,7 @@ export default async function RecomendacionesPage({
   searchParams: Promise<{ pagina?: string }>;
 }) {
   const { pagina } = await searchParams;
-  const page = Number(pagina) > 0 ? Number(pagina) : 1;
+  const page = pageParamSchema.parse(pagina);
 
   const { reviews, totalPages } = await getPublishedReviews({
     onlyFiveStars: true,

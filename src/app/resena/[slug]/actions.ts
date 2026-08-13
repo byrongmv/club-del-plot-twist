@@ -11,11 +11,27 @@ import {
   commentsPerMinuteLimit,
   ratingsPerMinuteLimit,
 } from "@/lib/rateLimit";
+import { idSchema } from "@/lib/paramsSchema";
 
 const RATE_LIMIT_MESSAGE =
   "Estás yendo demasiado rápido. Espera un momento y vuelve a intentarlo.";
 
 export type RatingState = { error: string | null };
+
+// §4.5: submitRating se llama directamente desde un componente cliente
+// (InteractiveStarRating), no vía un <form action>, así que estos 4
+// argumentos son literalmente lo que sea que mande el navegador — el tipo
+// TS de la firma no existe en runtime, cualquiera podría invocar este
+// endpoint con otros valores. target_type y score ya tienen un CHECK en la
+// base (0001_schema.sql) que los rechazaría igual, pero eso llega como un
+// error genérico de Postgres; validar acá da un mensaje claro y corta
+// antes de gastar la llamada a Upstash/Supabase.
+const ratingInputSchema = z.object({
+  reviewId: idSchema,
+  targetType: z.enum(["pelicula", "resena"]),
+  score: z.number().int().min(1).max(5),
+  voterToken: z.string().trim().min(1),
+});
 
 export async function submitRating(
   reviewId: string,
@@ -23,10 +39,13 @@ export async function submitRating(
   score: number,
   voterToken: string,
 ): Promise<RatingState> {
-  if (!Number.isInteger(score) || score < 1 || score > 5) {
-    return { error: "Calificación inválida." };
-  }
-  if (!voterToken) {
+  const parsed = ratingInputSchema.safeParse({
+    reviewId,
+    targetType,
+    score,
+    voterToken,
+  });
+  if (!parsed.success) {
     return { error: "No se pudo identificar tu voto. Recarga la página." };
   }
 
@@ -50,10 +69,10 @@ export async function submitRating(
     // (0001_schema.sql): votar de nuevo actualiza la fila, no la duplica.
     const { error } = await supabase.from("ratings").upsert(
       {
-        review_id: reviewId,
-        target_type: targetType,
-        score,
-        voter_token: voterToken,
+        review_id: parsed.data.reviewId,
+        target_type: parsed.data.targetType,
+        score: parsed.data.score,
+        voter_token: parsed.data.voterToken,
         ip_hash: ipHash,
       },
       { onConflict: "review_id,voter_token,target_type" },

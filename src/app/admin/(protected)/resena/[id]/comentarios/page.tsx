@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import CommenterRatings from "@/components/CommenterRatings";
 import { createClient } from "@/lib/supabase/server";
+import { idSchema, commentFilterSchema } from "@/lib/paramsSchema";
 import { toggleCommentHidden, deleteComment } from "./actions";
 import DeleteCommentButton from "./DeleteCommentButton";
 
@@ -28,8 +29,12 @@ export default async function AdminCommentsPage({
 }: PageProps) {
   const { id } = await params;
   const { estado } = await searchParams;
-  const filter: (typeof FILTERS)[number]["value"] =
-    estado === "visibles" || estado === "ocultos" ? estado : "todos";
+
+  const parsedId = idSchema.safeParse(id);
+  if (!parsedId.success) notFound();
+  const reviewId = parsedId.data;
+
+  const filter = commentFilterSchema.parse(estado);
 
   const supabase = await createClient();
 
@@ -38,19 +43,19 @@ export default async function AdminCommentsPage({
       supabase
         .from("reviews")
         .select("id, slug, title, media_type")
-        .eq("id", id)
+        .eq("id", reviewId)
         .single(),
       // is_admin() (comments_select_visible_or_admin, §4.2) trae también
       // los ocultos — a propósito, es la razón de ser de esta página.
       supabase
         .from("comments")
         .select("id, alias, content, is_hidden, created_at, voter_token")
-        .eq("review_id", id)
+        .eq("review_id", reviewId)
         .order("created_at", { ascending: false }),
       supabase
         .from("ratings")
         .select("voter_token, target_type, score")
-        .eq("review_id", id),
+        .eq("review_id", reviewId),
     ]);
 
   if (!review) {
@@ -99,8 +104,8 @@ export default async function AdminCommentsPage({
             key={option.value}
             href={
               option.value === "todos"
-                ? `/admin/resena/${id}/comentarios`
-                : `/admin/resena/${id}/comentarios?estado=${option.value}`
+                ? `/admin/resena/${reviewId}/comentarios`
+                : `/admin/resena/${reviewId}/comentarios?estado=${option.value}`
             }
             className={
               filter === option.value

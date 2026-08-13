@@ -5,6 +5,7 @@ import ReviewGrid from "@/components/ReviewGrid";
 import FilterPills from "@/components/FilterPills";
 import Pagination from "@/components/Pagination";
 import { getPublishedReviews, type ReviewSort } from "@/lib/reviews";
+import { reviewSortSchema, pageParamSchema } from "@/lib/paramsSchema";
 import type { MediaType } from "@/lib/types";
 
 const SORT_LABELS: Record<ReviewSort, string> = {
@@ -38,9 +39,8 @@ export default async function ReviewListingPage({
   searchParams: Promise<{ orden?: string; pagina?: string }>;
 }) {
   const { orden, pagina } = await searchParams;
-  const sort: ReviewSort =
-    orden === "calificacion" || orden === "comentarios" ? orden : "recientes";
-  const page = Number(pagina) > 0 ? Number(pagina) : 1;
+  const sort: ReviewSort = reviewSortSchema.parse(orden);
+  const page = pageParamSchema.parse(pagina);
 
   const { reviews, totalPages } = await getPublishedReviews({
     mediaType,

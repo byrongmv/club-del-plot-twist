@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { idSchema } from "@/lib/paramsSchema";
 import ReviewForm from "@/components/admin/ReviewForm";
 import { updateReview, deleteReview } from "./actions";
 import DeleteReviewButton from "./DeleteReviewButton";
@@ -11,6 +12,9 @@ export default async function EditReviewPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  const parsedId = idSchema.safeParse(id);
+  if (!parsedId.success) notFound();
+
   const supabase = await createClient();
 
   const { data: review, error } = await supabase
@@ -18,14 +22,14 @@ export default async function EditReviewPage({
     .select(
       "id, display_name, media_type, title, author, cover_image_url, admin_rating, review_text, status",
     )
-    .eq("id", id)
+    .eq("id", parsedId.data)
     .single();
 
-  // Un id inexistente o malformado (UUID inválido) cae aquí igual: en
-  // ambos casos PostgREST devuelve error y no hay fila que mostrar. Esto
-  // es lo único que necesita distinguir "no existe" de "no la puedo ver
-  // todavía" — con una sola administradora en todo el sistema (§3.1) no
-  // hay un caso real de "reseña de otra persona".
+  // Un id inexistente cae aquí igual (formato inválido ya se cortó arriba):
+  // PostgREST devuelve error y no hay fila que mostrar. Esto es lo único
+  // que necesita distinguir "no existe" de "no la puedo ver todavía" — con
+  // una sola administradora en todo el sistema (§3.1) no hay un caso real
+  // de "reseña de otra persona".
   if (error || !review) {
     notFound();
   }

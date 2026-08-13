@@ -648,6 +648,18 @@ Route Handlers.
 - 🆕 Si más adelante quieres formato enriquecido en las reseñas: `react-markdown` +
   `rehype-sanitize`. Nunca HTML crudo.
 
+✅ **Auditado.** Zod en servidor en las 6 acciones de escritura (login, crear/editar reseña,
+comentar, calificar, ocultar/eliminar comentario/reseña) y en los parámetros de ruta/consulta
+(`src/lib/paramsSchema.ts`: `idSchema`, `slugSchema`, `reviewSortSchema`, `pageParamSchema`,
+`commentFilterSchema`) — estos últimos con `.catch()` a un valor por defecto en vez de
+rechazar, porque un `?orden=` o `?pagina=` inventado siempre tuvo un comportamiento seguro por
+defecto, y con `.safeParse()` + `notFound()`/error para `id`/`slug`, que si no tienen el formato
+correcto no pueden matchear ninguna fila real. Cero `dangerouslySetInnerHTML`/`innerHTML`/`eval`
+en todo el proyecto (verificado por grep). Probado en vivo con
+`<script>alert('xss')</script>` como alias, contenido de comentario y término de búsqueda: se
+muestra como texto literal en los tres casos, cero ejecución. Búsqueda usa `.rpc()` con el
+término como parámetro tipado (`0006_search_reviews.sql`), nunca concatenado en SQL.
+
 ---
 
 ## 5. Orden de ejecución

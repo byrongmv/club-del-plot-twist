@@ -9,6 +9,7 @@ import StarRating from "@/components/ui/StarRating";
 import SectionDivider from "@/components/ui/SectionDivider";
 import CommenterRatings from "@/components/CommenterRatings";
 import { createClient } from "@/lib/supabase/server";
+import { slugSchema } from "@/lib/paramsSchema";
 import { excerpt } from "@/lib/text";
 import InteractiveStarRating from "./InteractiveStarRating";
 import CommentForm from "./CommentForm";
@@ -33,13 +34,18 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("es-EC", {
 // cache() memoiza por request: generateMetadata y la página piden la misma
 // reseña sin duplicar la consulta a Supabase.
 const getReview = cache(async (slug: string) => {
+  // §4.5: corta antes de tocar la base si el slug ni siquiera tiene el
+  // formato que produce slugify() — nunca puede matchear una fila real.
+  const parsedSlug = slugSchema.safeParse(slug);
+  if (!parsedSlug.success) return null;
+
   const supabase = await createClient();
   const { data: review, error } = await supabase
     .from("reviews")
     .select(
       "id, slug, display_name, media_type, title, author, cover_image_url, admin_rating, review_text, status, published_at",
     )
-    .eq("slug", slug)
+    .eq("slug", parsedSlug.data)
     .single();
 
   // Cubre tanto "no existe" como "es un borrador y quien pide esto no es

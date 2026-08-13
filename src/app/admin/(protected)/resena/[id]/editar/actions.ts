@@ -4,12 +4,23 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { reviewFormSchema, type SaveReviewState } from "@/lib/reviewSchema";
 import { validateCoverFile, uploadCover } from "@/lib/reviewStorage";
+import { idSchema } from "@/lib/paramsSchema";
 
 export async function updateReview(
   reviewId: string,
   _prevState: SaveReviewState,
   formData: FormData,
 ): Promise<SaveReviewState> {
+  // §4.5: reviewId llega como argumento de una server action — un
+  // atacante que invoque el endpoint directamente podría mandar cualquier
+  // string. RLS (reviews_update_admin_only) ya lo protege de fondo, pero
+  // esto corta temprano con un mensaje claro en vez de un error genérico
+  // de PostgREST.
+  const parsedReviewId = idSchema.safeParse(reviewId);
+  if (!parsedReviewId.success) {
+    return { error: "Identificador de reseña inválido." };
+  }
+
   const status = formData.get("intent") === "published" ? "published" : "draft";
 
   const parsed = reviewFormSchema.safeParse({
@@ -48,7 +59,7 @@ export async function updateReview(
     const { data: current } = await supabase
       .from("reviews")
       .select("published_at")
-      .eq("id", reviewId)
+      .eq("id", parsedReviewId.data)
       .single();
 
     if (!current?.published_at) {
@@ -84,7 +95,7 @@ export async function updateReview(
   const { error } = await supabase
     .from("reviews")
     .update(values)
-    .eq("id", reviewId);
+    .eq("id", parsedReviewId.data);
 
   if (error) {
     return { error: `No se pudo guardar: ${error.message}` };
@@ -99,13 +110,21 @@ export async function deleteReview(
   reviewId: string,
   _prevState: DeleteReviewState,
 ): Promise<DeleteReviewState> {
+  const parsedReviewId = idSchema.safeParse(reviewId);
+  if (!parsedReviewId.success) {
+    return { error: "Identificador de reseña inválido." };
+  }
+
   const supabase = await createClient();
 
   // ratings y comments tienen ON DELETE CASCADE hacia reviews (0001_schema.sql)
   // — esto se lleva sus calificaciones y comentarios con ella. La
   // advertencia va en la UI de confirmación (DeleteReviewButton.tsx), no
   // aquí: para cuando este código corre, ya se confirmó.
-  const { error } = await supabase.from("reviews").delete().eq("id", reviewId);
+  const { error } = await supabase
+    .from("reviews")
+    .delete()
+    .eq("id", parsedReviewId.data);
 
   if (error) {
     return { error: `No se pudo eliminar: ${error.message}` };
