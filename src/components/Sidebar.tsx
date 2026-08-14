@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -11,7 +12,9 @@ import {
   Users,
   Info,
   Quote,
+  X,
 } from "lucide-react";
+import { useMobileNav } from "@/components/MobileNavContext";
 
 const navItems = [
   { label: "Inicio", icon: Home, href: "/" },
@@ -25,18 +28,55 @@ const navItems = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const { open, setOpen } = useMobileNav();
+
+  // Cierra el drawer al navegar — mismo pathname que ya se usa para
+  // resaltar el link activo, no hace falta un listener aparte. No-op en
+  // desktop (lg+): ahí `open` no controla nada visible (ver className del
+  // <aside> abajo), así que llamarlo de más no tiene efecto visual.
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname, setOpen]);
 
   return (
-    <aside className="fixed inset-y-0 left-0 flex w-[230px] flex-col border-r border-line bg-sidebar p-6 pb-10">
-      <div>
-        <div className="font-display tracking-wide text-cream">
-          <div className="text-sm">CLUB DEL</div>
-          <div className="text-xl">
-            PLOT TWIST<sup className="text-gold text-xs">✦</sup>
-          </div>
-        </div>
+    <>
+      {/* Fondo oscurecido: solo existe como capa bajo lg, y solo mientras
+          el drawer está abierto. pointer-events-none cuando está cerrado
+          para que un click en esa zona (ya invisible) no bloquee nada. */}
+      <div
+        onClick={() => setOpen(false)}
+        aria-hidden="true"
+        className={`fixed inset-0 z-40 bg-ink/70 transition-opacity duration-300 lg:hidden ${
+          open ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      />
 
-        <nav className="mt-8">
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-[230px] flex-col overflow-y-auto border-r border-line bg-sidebar p-6 pb-10 transition-transform duration-300 lg:translate-x-0 ${
+          open ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div>
+          <div className="flex items-center justify-between">
+            <div className="font-display tracking-wide text-cream">
+              <div className="text-sm">CLUB DEL</div>
+              <div className="text-xl">
+                PLOT TWIST<sup className="text-gold text-xs">✦</sup>
+              </div>
+            </div>
+            {/* Solo tiene sentido como drawer (lg:hidden): en desktop el
+                sidebar no se cierra, así que este botón no aplica ahí. */}
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Cerrar menú"
+              className="flex h-11 w-11 items-center justify-center rounded-soft text-sand transition-colors duration-300 hover:text-cream lg:hidden"
+            >
+              <X size={22} />
+            </button>
+          </div>
+
+          <nav className="mt-8">
           <ul className="flex flex-col gap-0.5">
             {navItems.map(({ label, icon: Icon, href }) => {
               const active =
@@ -47,8 +87,8 @@ export default function Sidebar() {
                     href={href}
                     className={
                       active
-                        ? "flex items-center gap-3 rounded-soft border-l-2 border-gold bg-surface px-3 py-1.5 text-xs text-cream"
-                        : "flex items-center gap-3 rounded-soft px-3 py-1.5 text-xs text-sand transition-colors duration-300 hover:bg-surface hover:text-cream"
+                        ? "flex min-h-11 items-center gap-3 rounded-soft border-l-2 border-gold bg-surface px-3 py-1.5 text-xs text-cream lg:min-h-0"
+                        : "flex min-h-11 items-center gap-3 rounded-soft px-3 py-1.5 text-xs text-sand transition-colors duration-300 hover:bg-surface hover:text-cream lg:min-h-0"
                     }
                   >
                     <Icon size={18} />
@@ -93,7 +133,7 @@ export default function Sidebar() {
         </p>
         <Link
           href="/unete"
-          className="mt-4 block w-full rounded-soft bg-parchment py-2 text-center text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)]"
+          className="mt-4 flex min-h-11 w-full items-center justify-center rounded-soft bg-parchment py-2 text-center text-sm text-ink transition-shadow duration-300 hover:shadow-[0_0_16px_var(--color-gold)]"
         >
           Quiero unirme ✦
         </Link>
@@ -105,6 +145,7 @@ export default function Sidebar() {
       >
         Créditos de imágenes
       </Link>
-    </aside>
+      </aside>
+    </>
   );
 }

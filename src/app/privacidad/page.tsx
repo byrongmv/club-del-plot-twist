@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
-import Sidebar from "@/components/Sidebar";
-import Header from "@/components/Header";
+import PageShell from "@/components/PageShell";
 import LegalDocument from "@/components/legal/LegalDocument";
 import { readLegalDoc } from "@/lib/legal/readLegalDoc";
 
@@ -19,14 +18,10 @@ export default function PrivacidadPage() {
   const markdown = readLegalDoc("privacidad.md");
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <main className="ml-[230px] flex flex-1 flex-col">
-        <Header />
-        <div className="px-8 py-10">
-          <LegalDocument markdown={markdown} />
-        </div>
-      </main>
-    </div>
+    <PageShell>
+      <div className="px-8 py-10">
+        <LegalDocument markdown={markdown} />
+      </div>
+    </PageShell>
   );
 }

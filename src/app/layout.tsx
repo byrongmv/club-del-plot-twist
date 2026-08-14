@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Playfair_Display, Inter } from "next/font/google";
 import Footer from "@/components/Footer";
+import { MobileNavProvider } from "@/components/MobileNavContext";
 import "./globals.css";
 
 const playfairDisplay = Playfair_Display({
@@ -23,8 +24,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es" className={`${playfairDisplay.variable} ${inter.variable}`}>
       <body className="bg-ink text-cream font-body antialiased">
-        {children}
-        <Footer />
+        <MobileNavProvider>
+          {children}
+          <Footer />
+        </MobileNavProvider>
       </body>
     </html>
   );

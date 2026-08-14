@@ -2,8 +2,7 @@ import { cache } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
-import Sidebar from "@/components/Sidebar";
-import Header from "@/components/Header";
+import PageShell from "@/components/PageShell";
 import AtmosphericImage from "@/components/ui/AtmosphericImage";
 import StarRating from "@/components/ui/StarRating";
 import SectionDivider from "@/components/ui/SectionDivider";
@@ -136,13 +135,9 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
   const nonce = (await headers()).get("x-nonce") ?? undefined;
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <main className="ml-[230px] flex flex-1 flex-col">
-        <Header />
-
-        <article className="mx-auto w-full max-w-4xl px-8 py-16">
-          <div className="grid gap-10 sm:grid-cols-[240px_1fr] sm:items-end">
+    <PageShell>
+      <article className="mx-auto w-full max-w-4xl px-4 py-10 sm:px-8 sm:py-16">
+        <div className="grid gap-10 sm:grid-cols-[240px_1fr] sm:items-end">
             <div className="relative aspect-[2/3] w-full overflow-hidden rounded-card border border-line">
               {review.cover_image_url ? (
                 <AtmosphericImage
@@ -315,7 +310,6 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
             />
           </div>
         </article>
-      </main>
-    </div>
+    </PageShell>
   );
 }

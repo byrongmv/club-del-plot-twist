@@ -15,7 +15,15 @@ const MEDIA_LABEL: Record<"libro" | "pelicula", string> = {
   pelicula: "Película",
 };
 
-export default function SearchBox() {
+export default function SearchBox({
+  className = "w-[350px]",
+  autoFocus = false,
+}: {
+  // Header.tsx la usa dos veces: ancho fijo en desktop (default), ancho
+  // completo cuando se despliega en móvil (className="w-full").
+  className?: string;
+  autoFocus?: boolean;
+}) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -95,7 +103,7 @@ export default function SearchBox() {
   const showDropdown = open && query.trim().length >= MIN_LENGTH;
 
   return (
-    <div ref={containerRef} className="relative w-[350px]">
+    <div ref={containerRef} className={`relative ${className}`}>
       <input
         type="text"
         value={query}
@@ -105,6 +113,7 @@ export default function SearchBox() {
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={handleKeyDown}
+        autoFocus={autoFocus}
         placeholder="Busca libros, películas, reseñas…"
         role="combobox"
         aria-expanded={showDropdown}

@@ -1,5 +1,4 @@
-import Sidebar from "@/components/Sidebar";
-import Header from "@/components/Header";
+import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import ReviewGrid from "@/components/ReviewGrid";
 import Pagination from "@/components/Pagination";
@@ -23,30 +22,26 @@ export default async function RecomendacionesPage({
   });
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <main className="ml-[230px] flex flex-1 flex-col">
-        <Header />
-        <div className="px-8 py-10">
-          <PageHeader
-            title="Recomendaciones"
-            description="Las reseñas a las que Meli les dio la calificación más alta."
-          />
+    <PageShell>
+      <div className="px-4 py-8 sm:px-8 sm:py-10">
+        <PageHeader
+          title="Recomendaciones"
+          description="Las reseñas a las que Meli les dio la calificación más alta."
+        />
 
-          <div className="mt-8">
-            <ReviewGrid
-              reviews={reviews}
-              emptyMessage="Todavía no hay ninguna reseña con la calificación más alta. Vuelve pronto."
-            />
-          </div>
-
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            buildHref={(p) => `/recomendaciones?pagina=${p}`}
+        <div className="mt-8">
+          <ReviewGrid
+            reviews={reviews}
+            emptyMessage="Todavía no hay ninguna reseña con la calificación más alta. Vuelve pronto."
           />
         </div>
-      </main>
-    </div>
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          buildHref={(p) => `/recomendaciones?pagina=${p}`}
+        />
+      </div>
+    </PageShell>
   );
 }

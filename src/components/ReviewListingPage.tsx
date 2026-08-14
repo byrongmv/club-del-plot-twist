@@ -1,5 +1,4 @@
-import Sidebar from "@/components/Sidebar";
-import Header from "@/components/Header";
+import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import ReviewGrid from "@/components/ReviewGrid";
 import FilterPills from "@/components/FilterPills";
@@ -49,41 +48,37 @@ export default async function ReviewListingPage({
   });
 
   return (
-    <div className="flex min-h-screen">
-      <Sidebar />
-      <main className="ml-[230px] flex flex-1 flex-col">
-        <Header />
-        <div className="px-8 py-10">
-          <PageHeader title={title} description={description} />
+    <PageShell>
+      <div className="px-4 py-8 sm:px-8 sm:py-10">
+        <PageHeader title={title} description={description} />
 
-          <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
-            <FilterPills
-              options={TYPE_FILTERS.map((f) => ({
-                label: f.label,
-                href: f.href,
-                active: f.href === basePath,
-              }))}
-            />
-            <FilterPills
-              options={(Object.keys(SORT_LABELS) as ReviewSort[]).map((s) => ({
-                label: SORT_LABELS[s],
-                href: `${basePath}?orden=${s}`,
-                active: s === sort,
-              }))}
-            />
-          </div>
-
-          <div className="mt-8">
-            <ReviewGrid reviews={reviews} emptyMessage={emptyMessage} />
-          </div>
-
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            buildHref={(p) => `${basePath}?orden=${sort}&pagina=${p}`}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-4">
+          <FilterPills
+            options={TYPE_FILTERS.map((f) => ({
+              label: f.label,
+              href: f.href,
+              active: f.href === basePath,
+            }))}
+          />
+          <FilterPills
+            options={(Object.keys(SORT_LABELS) as ReviewSort[]).map((s) => ({
+              label: SORT_LABELS[s],
+              href: `${basePath}?orden=${s}`,
+              active: s === sort,
+            }))}
           />
         </div>
-      </main>
-    </div>
+
+        <div className="mt-8">
+          <ReviewGrid reviews={reviews} emptyMessage={emptyMessage} />
+        </div>
+
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          buildHref={(p) => `${basePath}?orden=${sort}&pagina=${p}`}
+        />
+      </div>
+    </PageShell>
   );
 }
