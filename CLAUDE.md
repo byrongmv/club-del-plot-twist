@@ -570,6 +570,112 @@ Ocultar el enlace en la UI **no es protección**.
 **SQLi:** el cliente de Supabase parametriza automáticamente. Prohibido `.rpc()` con SQL
 construido por concatenación y prohibido pasar input de usuario a funciones `raw`.
 
+🔴 **RLS es a nivel de FILA, no de columna** — hallazgo real de la auditoría final, confirmado
+con curl directo antes de corregirlo. Las políticas de SELECT de `ratings`/`comments` son
+`using (true)` (pública) o `is_hidden = false or is_admin()`: correctas para decidir qué FILAS
+se ven, pero no impiden pedir cualquier COLUMNA de esas filas — incluidas `voter_token` e
+`ip_hash`, marcadas "❌ Nunca visible" en §3.8, directo por REST con la publishable key pública,
+sin pasar por el código de la app. `0007_restrict_sensitive_columns.sql` cierra esto con un
+`REVOKE`/`GRANT` de columna (Postgres, no una policy) para `anon`/`authenticated`, y dos
+funciones `SECURITY DEFINER` (mismo patrón que `is_admin()` de arriba) que hacen la
+correlación voto↔comentario adentro de la base y devuelven solo el resultado derivado:
+`get_my_rating` (reemplaza el filtro por `voter_token` de `InteractiveStarRating.tsx`) y
+`get_comments_with_scores` (reemplaza el `SELECT voter_token` de `resena/[slug]/page.tsx` y
+del panel de admin) — replica la regla de visibilidad de `comments_select_visible_or_admin`
+adentro de la función, con cuidado: al ser `SECURITY DEFINER` salta RLS por completo, así que
+si esa condición quedara mal copiada expondría comentarios ocultos.
+
+⚠️ **El `REVOKE`/`GRANT` es una lista blanca, no una lista negra** — se revoca el `SELECT` de
+`ratings`/`comments` completas para `anon`/`authenticated` primero, y recién después se otorga
+`SELECT` columna por columna sobre las que sí deben ser públicas. Se eligió así (en vez de
+revocar puntualmente solo `voter_token`/`ip_hash`, dejando el resto de la tabla como estaba) por
+lo que pasa con el futuro: **toda columna nueva que se agregue a `ratings` o `comments` nace SIN
+acceso para anon/authenticated** hasta que alguien la sume explícitamente al `grant select (...)`
+de `0007_restrict_sensitive_columns.sql` — fail-closed por defecto, no fail-open. Si mañana
+`SELECT *` desde el navegador deja de traer una columna que se acaba de agregar, **este es el
+motivo**, no un bug. Consecuencia verificable: el error real al probar esto como `anon` es
+`permission denied for table ratings` (no "for column voter_token") — la tabla no tiene ningún
+`SELECT` propio, todo lo que se ve viene de los grants de columna explícitos.
+
+🔴 **Regresión encontrada y corregida en `0008_fix_rating_upsert.sql`:** el REVOKE de arriba
+rompió `submitRating` — `INSERT ... ON CONFLICT (review_id, voter_token, target_type) DO UPDATE`
+(así arma `supabase-js` el upsert) exige `SELECT` sobre las columnas del conflicto, y
+`voter_token` es una de ellas. No era el problema de `RETURNING` que se sospechaba primero
+(confirmado con curl: fallaba también con `Prefer: return=minimal`). El upsert de `ratings` pasó
+a la función `upsert_rating` (tabla de abajo) — mismo motivo que `get_my_rating`/
+`get_comments_with_scores`: correr con privilegios completos para poder hacer internamente lo
+que `anon`/`authenticated` ya no pueden. `comments` no tuvo este problema — su INSERT no usa
+`ON CONFLICT`, confirmado con curl.
+
+#### Inventario de funciones `SECURITY DEFINER`
+
+Las cuatro funciones del proyecto que saltan RLS — conviene tenerlas todas en un solo sitio,
+exactamente por lo que hace `SECURITY DEFINER`: corren con los permisos de quien las creó, no
+de quien las llama, así que un descuido en cualquiera de ellas es un descuido con permisos de
+superusuario sobre esa consulta puntual. Ninguna llegó a este archivo sin haber sido probada
+en vivo (curl directo, con y sin sesión) contra el proyecto real.
+
+| Función | Parámetros del cliente | Qué hace | Por qué necesita saltar RLS |
+|---|---|---|---|
+| `is_admin()` | Ninguno | `select exists(select 1 from admins where user_id = auth.uid())` | Sin DEFINER, leer `admins` para responder esto dispararía la propia RLS de `admins` dentro de su propia evaluación — recursión. `auth.uid()` sale de la sesión de quien llama, no de un parámetro: no hay nada que un llamador pueda mandar para alterar el resultado. |
+| `get_my_rating(p_review_id uuid, p_target_type text, p_voter_token text)` | Los 3, cualquier valor | Devuelve el `score` (o `null`) de la fila que matchea los 3 — nunca `voter_token` ni `ip_hash`. | El `REVOKE` de columna de arriba le saca a `anon`/`authenticated` el `SELECT` sobre `voter_token` — sin DEFINER, ni siquiera esta comparación interna podría leerlo. |
+| `get_comments_with_scores(p_review_id uuid)` | 1, cualquier UUID | Comentarios de esa reseña (respetando `is_hidden = false or is_admin()`) + `movie_score`/`review_score` correlacionados por `voter_token` — ese valor nunca sale de la función. | Mismo motivo: necesita leer `voter_token` de `comments` y `ratings` para correlacionar, columna que `anon`/`authenticated` ya no puede leer directo. |
+| `upsert_rating(p_review_id uuid, p_target_type text, p_score int, p_voter_token text, p_ip_hash text)` | Los 5, cualquier valor | Valida `target_type in ('pelicula','resena')` y `score between 1 and 5` con `raise exception` (mensaje claro, `0009`) antes de intentar nada; después `INSERT ... ON CONFLICT (review_id, voter_token, target_type) DO UPDATE` sobre `ratings`. | `ON CONFLICT DO UPDATE` exige `SELECT` sobre las columnas del conflicto (`voter_token` incluida) — requisito de Postgres, no elegido por este proyecto. Sin DEFINER, ni el propio INSERT puede resolver si hay conflicto. |
+
+**Respuestas puntuales a lo que se auditó de cada una:**
+
+- **`search_path` fijado en las 4** — `set search_path = public` en todas, confirmado por grep
+  sobre los 4 archivos de migración que las definen. Sin esto, alguien con permiso de crear
+  objetos en algún schema que aparezca antes que `public` en el `search_path` de la sesión
+  podría crear una tabla/función con el mismo nombre y secuestrar la referencia — con
+  `SECURITY DEFINER`, eso corre con los permisos elevados de la función real, no del atacante.
+  Fijarlo cierra esa puerta.
+
+- **`upsert_rating` valida `score`/`target_type` en su propio cuerpo desde `0009`** —
+  antes (`0008`) confiaba por completo en los `CHECK` de la tabla (`target_type in
+  ('pelicula','resena')`, `score between 1 and 5`, `0001_schema.sql`), que ya era seguro (un
+  `CHECK` de tabla se aplica siempre, `SECURITY DEFINER` salta RLS, no restricciones de columna)
+  pero no amigable: un valor inválido daba el error crudo de Postgres por la violación del
+  `CHECK` en vez de un mensaje claro. `0009` reescribió la función en `plpgsql` (hacía falta
+  para `IF`/`RAISE`; antes era `sql` plano) y agregó dos `IF ... RAISE EXCEPTION` al principio,
+  con el nombre del parámetro y el valor recibido en el mensaje. El `CHECK` de la tabla sigue
+  ahí sin tocar — esto es un mensaje temprano, no un reemplazo. La app ya valida antes con Zod
+  (`ratingInputSchema`) así que en el uso normal nunca llega a disparar el `RAISE`, pero alguien
+  que invoque el RPC directo ahora ve `target_type inválido: ... (debe ser pelicula o resena)` o
+  `score inválido: ... (debe ser un entero entre 1 y 5)` en vez del genérico de Postgres —
+  verificado con curl directo contra ambos casos.
+
+- **¿Alguien puede escribir con el `voter_token` de otra persona vía `upsert_rating`?** Sí, en
+  el sentido literal — la función no verifica "dueño" del token, porque no hay forma de probar
+  posesión de un token en este diseño de voto anónimo (§3.2 ya lo advierte explícitamente: "no
+  se puede garantizar un voto por persona"). **Pero esto no es nuevo ni lo introdujo esta
+  función:** `ratings_insert_public`/`ratings_update_public` ya eran `with check (true)` desde
+  `0001_schema.sql` — cualquiera podía escribir un `POST /rest/v1/ratings` directo con
+  cualquier `voter_token` inventado desde antes de que existiera esta migración. `upsert_rating`
+  hereda exactamente el mismo modelo de confianza, no lo amplía. Si acaso, cerrar la fuga de
+  lectura de `voter_token` (§4.2 arriba) hace este ataque *más* difícil que antes: ya no hay
+  forma de *descubrir* el token de otra persona vía la API — antes sí la había.
+
+- **Hallazgo adicional, fuera de las 5 preguntas — corregido y verificado en
+  `0009_hide_comments_of_unpublished_reviews.sql`:** ni `comments_select_visible_or_admin` (la
+  policy original) ni `get_comments_with_scores` revisaban el `status` de la reseña dueña del
+  comentario, solo `is_hidden`. Si una reseña se publicó, acumuló comentarios, y después se
+  volvió a borrador ("Volver a borrador"), sus comentarios seguían siendo legibles por
+  `review_id` para cualquiera, no solo para la admin — vía la policy original (ya así desde
+  `0001_schema.sql`, esto no lo cambió `0007`) o vía esta función. No era una regresión de
+  `0007`/`0008`, era un comportamiento que ya existía desde el esquema original.
+
+  `0009` cierra los dos caminos con la misma condición (`is_admin() or (is_hidden = false and
+  exists (select 1 from reviews r where r.id = review_id and r.status = 'published'))`):
+  `ALTER POLICY` sobre `comments_select_visible_or_admin` (mismo nombre, mismo `FOR SELECT`,
+  solo cambia el `USING`) y `create or replace function` sobre `get_comments_with_scores`.
+
+  Verificado en vivo contra el proyecto real, con `web-1` (que ya tenía un comentario
+  publicado): despublicada vía "Volver a borrador" → `GET .../comments?review_id=eq...` como
+  `anon` devuelve `[]`, `POST .../rpc/get_comments_with_scores` como `anon` devuelve `[]`, el
+  panel de admin (logueada) lo sigue mostrando en "Moderación de comentarios". Republicada vía
+  "Publicar" → ambos caminos vuelven a devolver el comentario tal cual estaba.
+
 ### 4.3 Storage 🆕
 Bucket `covers`:
 - Políticas: INSERT/UPDATE/DELETE solo si `is_admin()`. SELECT público.
@@ -602,13 +708,14 @@ allowlist de MIME types del bucket desde el principio (arriba) — no hizo falta
 Route Handlers, Next.js ya aplica protección same-origin; CORS aplica sobre todo a los
 Route Handlers.
 
-**Rate limiting** (Upstash), por IP y por usuario autenticado:
-| Endpoint | Límite sugerido |
-|---|---|
-| Comentarios | 5/min por usuario |
-| Ratings | 20/min por usuario |
-| 🆕 Login / signup / reset | 5/min por IP |
-| 🆕 Subida de portadas | 10/hora por admin |
+**Rate limiting** (Upstash), por IP y por usuario autenticado — ✅ los 4 implementados
+(`src/lib/rateLimit.ts`):
+| Endpoint | Límite sugerido | Implementado como |
+|---|---|---|
+| Comentarios | 3/min + 20/hora por IP (§3.7b, más estricto que el 5/min original de acá) | `commentsPerMinuteLimit` + `commentsPerHourLimit` |
+| Ratings | 20/min por IP | `ratingsPerMinuteLimit` |
+| 🆕 Login / signup / reset | 5/min por IP | `loginPerMinuteLimit` |
+| 🆕 Subida de portadas | 10/hora por admin (por `user.id`, no por IP) | `coverUploadPerHourLimit` |
 
 **Cabeceras** en `next.config.js`: `Content-Security-Policy`, `X-Content-Type-Options: nosniff`,
 `X-Frame-Options: DENY`, `Referrer-Policy`, `Strict-Transport-Security`.

@@ -23,6 +23,18 @@ const FILTERS = [
   { value: "ocultos", label: "Ocultos" },
 ] as const;
 
+// Forma de retorno de get_comments_with_scores (0007_restrict_sensitive_columns.sql)
+// — nunca trae voter_token, solo los scores ya correlacionados.
+type CommentWithScores = {
+  id: string;
+  alias: string;
+  content: string;
+  is_hidden: boolean;
+  created_at: string;
+  movie_score: number | null;
+  review_score: number | null;
+};
+
 export default async function AdminCommentsPage({
   params,
   searchParams,
@@ -38,25 +50,19 @@ export default async function AdminCommentsPage({
 
   const supabase = await createClient();
 
-  const [{ data: review }, { data: comments }, { data: ratings }] =
-    await Promise.all([
-      supabase
-        .from("reviews")
-        .select("id, slug, title, media_type")
-        .eq("id", reviewId)
-        .single(),
-      // is_admin() (comments_select_visible_or_admin, §4.2) trae también
-      // los ocultos — a propósito, es la razón de ser de esta página.
-      supabase
-        .from("comments")
-        .select("id, alias, content, is_hidden, created_at, voter_token")
-        .eq("review_id", reviewId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("ratings")
-        .select("voter_token, target_type, score")
-        .eq("review_id", reviewId),
-    ]);
+  const [{ data: review }, { data: commentsRaw }] = await Promise.all([
+    supabase
+      .from("reviews")
+      .select("id, slug, title, media_type")
+      .eq("id", reviewId)
+      .single(),
+    // RPC en vez de un SELECT directo con voter_token (§3.8,
+    // 0007_restrict_sensitive_columns.sql): esa columna ya no es legible
+    // por REST. get_comments_with_scores ya replica is_admin() adentro —
+    // trae también los ocultos para quien esté autenticada como admin, a
+    // propósito, es la razón de ser de esta página.
+    supabase.rpc("get_comments_with_scores", { p_review_id: reviewId }),
+  ]);
 
   if (!review) {
     notFound();
@@ -64,11 +70,12 @@ export default async function AdminCommentsPage({
 
   const mediaType = review.media_type as "libro" | "pelicula";
 
-  const scoreByVoterAndTarget = new Map(
-    (ratings ?? []).map((r) => [`${r.voter_token}:${r.target_type}`, r.score]),
-  );
-
-  const allComments = comments ?? [];
+  // La función devuelve ascendente (más viejo primero) para que
+  // resena/[slug]/page.tsx la use tal cual — este panel siempre mostró
+  // los más recientes arriba, así que se invierte acá.
+  const allComments = ((commentsRaw as CommentWithScores[] | null) ?? [])
+    .slice()
+    .reverse();
   const hiddenCount = allComments.filter((c) => c.is_hidden).length;
   const filtered = allComments.filter((c) => {
     if (filter === "visibles") return !c.is_hidden;
@@ -121,12 +128,8 @@ export default async function AdminCommentsPage({
       <div className="mt-8 flex flex-col">
         {filtered.length > 0 ? (
           filtered.map((comment) => {
-            const workScore = comment.voter_token
-              ? (scoreByVoterAndTarget.get(`${comment.voter_token}:pelicula`) ?? null)
-              : null;
-            const reviewScore = comment.voter_token
-              ? (scoreByVoterAndTarget.get(`${comment.voter_token}:resena`) ?? null)
-              : null;
+            const workScore = comment.movie_score;
+            const reviewScore = comment.review_score;
 
             return (
               <div

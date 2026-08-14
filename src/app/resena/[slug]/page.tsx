@@ -31,6 +31,18 @@ const DATE_FORMATTER = new Intl.DateTimeFormat("es-EC", {
   year: "numeric",
 });
 
+// Forma de retorno de get_comments_with_scores (0007_restrict_sensitive_columns.sql)
+// — nunca trae voter_token, solo los scores ya correlacionados.
+type CommentWithScores = {
+  id: string;
+  alias: string;
+  content: string;
+  is_hidden: boolean;
+  created_at: string;
+  movie_score: number | null;
+  review_score: number | null;
+};
+
 // cache() memoiza por request: generateMetadata y la página piden la misma
 // reseña sin duplicar la consulta a Supabase.
 const getReview = cache(async (slug: string) => {
@@ -88,7 +100,7 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
 
   const supabase = await createClient();
 
-  const [{ data: stats }, { data: comments }, { data: isAdmin }, { data: reviewRatings }] =
+  const [{ data: stats }, { data: commentsRaw }, { data: isAdmin }] =
     await Promise.all([
       supabase
         .from("review_stats")
@@ -97,32 +109,19 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
         )
         .eq("review_id", review.id)
         .single(),
-      // RLS (comments_select_visible_or_admin) ya filtra is_hidden=false
-      // para visitantes y muestra todo a is_admin() — no hace falta
-      // repetir ese filtro aquí. voter_token viaja hasta aquí pero nunca
-      // se pasa tal cual a ningún componente cliente ni se renderiza: solo
-      // se usa abajo, en el servidor, para emparejar con `reviewRatings`.
-      supabase
-        .from("comments")
-        .select("id, alias, content, is_hidden, created_at, voter_token")
-        .eq("review_id", review.id)
-        .order("created_at", { ascending: true }),
+      // RPC en vez de un SELECT directo con voter_token (§3.8,
+      // 0007_restrict_sensitive_columns.sql): esa columna ya no es
+      // legible por REST — la función correlaciona voto↔comentario
+      // adentro de la base y devuelve movie_score/review_score ya
+      // calculados, nunca la columna cruda. Reemplaza también el JOIN en
+      // JS que se hacía antes contra `ratings`.
+      supabase.rpc("get_comments_with_scores", { p_review_id: review.id }),
       supabase.rpc("is_admin"),
-      // Para mostrar, junto a cada comentario, AMBAS calificaciones que
-      // esa misma persona dio (§3.2, 0005): a la obra ('pelicula') y a la
-      // reseña ('resena'). Sin filtrar target_type — se separan abajo.
-      supabase
-        .from("ratings")
-        .select("voter_token, target_type, score")
-        .eq("review_id", review.id),
     ]);
+  const comments = commentsRaw as CommentWithScores[] | null;
 
   const mediaType = review.media_type as "libro" | "pelicula";
   const movieOrBookLabel = mediaType === "libro" ? "el libro" : "la película";
-
-  const scoreByVoterAndTarget = new Map(
-    (reviewRatings ?? []).map((r) => [`${r.voter_token}:${r.target_type}`, r.score]),
-  );
 
   const boundSubmitComment = submitComment.bind(
     null,
@@ -223,12 +222,8 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
             <div className="mt-8 flex flex-col">
               {comments && comments.length > 0 ? (
                 comments.map((comment) => {
-                  const workScore = comment.voter_token
-                    ? (scoreByVoterAndTarget.get(`${comment.voter_token}:pelicula`) ?? null)
-                    : null;
-                  const reviewScore = comment.voter_token
-                    ? (scoreByVoterAndTarget.get(`${comment.voter_token}:resena`) ?? null)
-                    : null;
+                  const workScore = comment.movie_score;
+                  const reviewScore = comment.review_score;
                   return (
                     <div
                       key={comment.id}

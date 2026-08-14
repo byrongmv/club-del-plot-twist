@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { reviewFormSchema, type SaveReviewState } from "@/lib/reviewSchema";
 import { validateCoverFile, uploadCover } from "@/lib/reviewStorage";
 import { slugify, randomSlugSuffix } from "@/lib/slug";
+import { coverUploadPerHourLimit } from "@/lib/rateLimit";
 
 export async function saveReview(
   _prevState: SaveReviewState,
@@ -57,6 +58,17 @@ export async function saveReview(
     // No debería pasar — esta ruta ya está protegida por el proxy y el
     // layout de (protected). Si pasa, la sesión expiró a mitad de camino.
     return { error: "Tu sesión expiró. Vuelve a entrar y reintenta." };
+  }
+
+  // §4.4: 10/hora por admin — por user.id, no por IP, porque el límite es
+  // sobre la cuenta, no sobre la red desde la que sube.
+  const { success: withinUploadLimit } = await coverUploadPerHourLimit.limit(
+    user.id,
+  );
+  if (!withinUploadLimit) {
+    return {
+      error: "Subiste demasiadas portadas por ahora. Espera un poco y reintenta.",
+    };
   }
 
   const uploaded = await uploadCover(supabase, cover);

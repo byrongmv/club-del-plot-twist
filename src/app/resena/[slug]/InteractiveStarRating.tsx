@@ -36,27 +36,27 @@ export default function InteractiveStarRating({
   const [isPending, startTransition] = useTransition();
   const updatedTimeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // ¿Este navegador ya votó? Lectura pública directa (RLS: ratings_select_public),
-  // no hace falta pasar por un server action para esto — solo la
-  // escritura necesita calcular ip_hash en el servidor.
+  // ¿Este navegador ya votó? Vía RPC (get_my_rating, 0007_restrict_sensitive_columns.sql),
+  // no un SELECT directo filtrando por voter_token: esa columna ya no es
+  // legible por REST para anon/authenticated (§3.8) — la función hace la
+  // comparación adentro de la base y solo devuelve el score.
   useEffect(() => {
     const token = getVoterToken();
     if (!token) return;
 
     const supabase = createClient();
     supabase
-      .from("ratings")
-      .select("score")
-      .eq("review_id", reviewId)
-      .eq("voter_token", token)
-      .eq("target_type", targetType)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data) {
-          setMyRating(data.score);
+      .rpc("get_my_rating", {
+        p_review_id: reviewId,
+        p_target_type: targetType,
+        p_voter_token: token,
+      })
+      .then(({ data: score }) => {
+        if (typeof score === "number") {
+          setMyRating(score);
           // Sin animación de "actualizado": es la carga de un voto previo,
           // no algo que el visitante acaba de hacer en esta visita.
-          setFeedback({ kind: "first", score: data.score });
+          setFeedback({ kind: "first", score });
         }
       });
   }, [reviewId, targetType]);

@@ -65,18 +65,20 @@ export async function submitRating(
     const supabase = await createClient();
     const ipHash = hashIp(ip);
 
-    // Upsert por (review_id, voter_token, target_type) — UNIQUE en la base
-    // (0001_schema.sql): votar de nuevo actualiza la fila, no la duplica.
-    const { error } = await supabase.from("ratings").upsert(
-      {
-        review_id: parsed.data.reviewId,
-        target_type: parsed.data.targetType,
-        score: parsed.data.score,
-        voter_token: parsed.data.voterToken,
-        ip_hash: ipHash,
-      },
-      { onConflict: "review_id,voter_token,target_type" },
-    );
+    // RPC en vez de un upsert directo (§4.2, 0008_fix_rating_upsert.sql):
+    // INSERT ... ON CONFLICT (review_id, voter_token, target_type) DO
+    // UPDATE exige SELECT sobre las columnas del conflicto — voter_token
+    // es una de ellas, y ya no es legible por REST para anon/authenticated
+    // (§3.8). La función hace el upsert adentro de la base, con permisos
+    // completos; sigue siendo tan público como antes (mismas policies de
+    // ratings), esto es solo el mecanismo de escritura.
+    const { error } = await supabase.rpc("upsert_rating", {
+      p_review_id: parsed.data.reviewId,
+      p_target_type: parsed.data.targetType,
+      p_score: parsed.data.score,
+      p_voter_token: parsed.data.voterToken,
+      p_ip_hash: ipHash,
+    });
 
     if (error) {
       return { error: "No se pudo guardar tu calificación." };

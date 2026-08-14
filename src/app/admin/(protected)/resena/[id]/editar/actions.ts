@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { reviewFormSchema, type SaveReviewState } from "@/lib/reviewSchema";
 import { validateCoverFile, uploadCover } from "@/lib/reviewStorage";
 import { idSchema } from "@/lib/paramsSchema";
+import { coverUploadPerHourLimit } from "@/lib/rateLimit";
 
 export async function updateReview(
   reviewId: string,
@@ -76,6 +77,23 @@ export async function updateReview(
       return {
         error: "Formato de portada no permitido.",
         fieldErrors: { cover: coverValidationError },
+      };
+    }
+
+    // §4.4: 10/hora por admin — por user.id, no por IP. Solo se pide la
+    // sesión acá, cuando de verdad hay una portada nueva que subir; el
+    // resto del guardado no la necesitaba antes y sigue sin necesitarla.
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) {
+      return { error: "Tu sesión expiró. Vuelve a entrar y reintenta." };
+    }
+    const { success: withinUploadLimit } =
+      await coverUploadPerHourLimit.limit(user.id);
+    if (!withinUploadLimit) {
+      return {
+        error: "Subiste demasiadas portadas por ahora. Espera un poco y reintenta.",
       };
     }
 

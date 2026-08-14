@@ -11,7 +11,10 @@
 --   from public.admins a
 --   join auth.users u on u.id = a.user_id;
 --
--- devolviendo la fila de byrongmv@gmail.com.
+-- 🔄 Corregido el 13/8/2026 tras la auditoría final (§4.2): la nota
+-- original decía byrongmv@gmail.com, desactualizada. Re-verificado en esa
+-- fecha: UNA sola fila en `admins`, molinagato922@gmail.com
+-- (user_id c5f5376a-3f7d-4194-81b0-870e6a45735a). Sin duplicados.
 --
 -- Este archivo se deja vacío de código a propósito para que nadie lo
 -- ejecute por error e intente reinsertar la misma fila.

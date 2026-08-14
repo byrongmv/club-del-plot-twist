@@ -37,3 +37,11 @@ export const loginPerMinuteLimit = new Ratelimit({
   limiter: Ratelimit.slidingWindow(5, "1 m"),
   prefix: "ratelimit:login:min",
 });
+
+// Por admin (user.id), no por IP como los demás — "10/hora por admin"
+// (§4.4) es sobre la cuenta, no sobre la red desde la que sube.
+export const coverUploadPerHourLimit = new Ratelimit({
+  redis,
+  limiter: Ratelimit.slidingWindow(10, "1 h"),
+  prefix: "ratelimit:cover:hour",
+});
