@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import Link from "next/link";
 import Script from "next/script";
 import { getVoterToken } from "@/lib/voterToken";
 import { turnstileSiteKey } from "@/lib/turnstile/env";
@@ -229,6 +230,28 @@ export default function CommentForm({
               >
                 {isPending ? "Enviando…" : "Comentar"}
               </button>
+
+              {/* Consentimiento por acción afirmativa (§6 de la política de
+                  privacidad): pulsar "Comentar" es la manifestación. Sin
+                  checkbox a propósito — añadiría fricción a un sitio sin
+                  cuentas donde comentar ya es la única acción posible aquí. */}
+              <p className="text-xs text-sand">
+                Al comentar aceptas los{" "}
+                <Link
+                  href="/terminos"
+                  className="text-gold underline decoration-gold/30 underline-offset-2 transition-colors duration-300 hover:decoration-gold"
+                >
+                  Términos de uso
+                </Link>{" "}
+                y la{" "}
+                <Link
+                  href="/privacidad"
+                  className="text-gold underline decoration-gold/30 underline-offset-2 transition-colors duration-300 hover:decoration-gold"
+                >
+                  Política de privacidad
+                </Link>
+                .
+              </p>
             </form>
           </div>
         </div>
