@@ -50,30 +50,25 @@ export const IMAGES = {
     treatment: "cover",
     focal: "center",
   },
-  // Pendiente: fotografías reales de Meli en public/images/meli/ (§3.10).
-  // Hasta entonces cada una cae al placeholder de AtmosphericImage.
+  // Carrusel de Meli (§3.10). Tres fotos reales — el mecanismo de 4
+  // posiciones (centro + 2 laterales + 1 oculta detrás) colapsa solo a
+  // "centro + 2 laterales" con 3 fotos, ver comentario en MeliCarousel.tsx.
   meliPhotos: [
     {
-      src: "/images/meli/meli-1.jpg",
-      alt: "Meli, foto 1",
+      src: "/images/meli/meli-1.jpeg",
+      alt: "Meli leyendo 'Misery' de Stephen King en un sillón azul, con Spider-Man: Across the Spider-Verse de fondo en la televisión",
       treatment: "portrait",
       focal: "center",
     },
     {
-      src: "/images/meli/meli-2.jpg",
-      alt: "Meli, foto 2",
+      src: "/images/meli/meli-2.jpeg",
+      alt: "Meli escribiendo una reseña en la laptop para El Club del Plot Twist, con el celular en la otra mano reproduciendo un video",
       treatment: "portrait",
       focal: "center",
     },
     {
-      src: "/images/meli/meli-3.jpg",
-      alt: "Meli, foto 3",
-      treatment: "portrait",
-      focal: "center",
-    },
-    {
-      src: "/images/meli/meli-4.jpg",
-      alt: "Meli, foto 4",
+      src: "/images/meli/meli-3.jpeg",
+      alt: "Meli de niña comiendo palomitas en una sala de cine en casa, viendo una película de Spider-Man en la pantalla grande",
       treatment: "portrait",
       focal: "center",
     },

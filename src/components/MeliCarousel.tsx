@@ -11,7 +11,11 @@ const photos = IMAGES.meliPhotos;
 
 // Posición relativa a la foto activa -> transform/opacidad/desenfoque.
 // rel 0 = centro (grande, nítida). rel 1 / total-1 = laterales (pequeñas,
-// borrosas). rel 2 = la cuarta, oculta detrás del centro, apenas asoma.
+// borrosas). El resto (solo aplica con 4+ fotos) queda oculta detrás del
+// centro, apenas asomando — con exactamente 3 fotos (photos.length actual)
+// rel 1 y total-1 ya cubren las dos únicas posiciones no-centrales, así que
+// esa rama de "oculta" nunca se alcanza: el carrusel colapsa solo a
+// centro + 2 laterales, sin necesidad de ningún caso especial para 3.
 function slideStyle(rel: number, total: number) {
   if (rel === 0) return { x: -50, y: -50, scale: 1.15, opacity: 1, blur: 0, z: 30 };
   if (rel === 1) return { x: -50 + SIDE_OFFSET, y: -50, scale: 0.75, opacity: 0.5, blur: 3, z: 20 };
@@ -57,14 +61,14 @@ export default function MeliCarousel() {
         <rect width="100%" height="100%" filter="url(#meli-grain)" />
       </svg>
 
-      <div className="relative mx-auto aspect-[3/4] w-full max-w-[260px] sm:max-w-xs">
+      <div className="relative mx-auto aspect-[4/5] w-full max-w-[260px] sm:max-w-xs">
         {photos.map((photo, i) => {
           const rel = (i - current + photos.length) % photos.length;
           const s = slideStyle(rel, photos.length);
           return (
             <div
               key={photo.src}
-              className="carousel-slide absolute top-1/2 left-1/2 aspect-[3/4] w-[62%] overflow-hidden rounded-card border border-line"
+              className="carousel-slide absolute top-1/2 left-1/2 aspect-[4/5] w-[62%] overflow-hidden rounded-card border border-line"
               style={{
                 transform: `translate(${s.x}%, ${s.y}%) scale(${s.scale})`,
                 opacity: s.opacity,
