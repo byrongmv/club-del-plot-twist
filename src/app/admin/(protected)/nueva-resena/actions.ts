@@ -62,7 +62,7 @@ export async function saveReview(
 
   // §4.4: 10/hora por admin — por user.id, no por IP, porque el límite es
   // sobre la cuenta, no sobre la red desde la que sube.
-  const { success: withinUploadLimit } = await coverUploadPerHourLimit.limit(
+  const { success: withinUploadLimit } = await coverUploadPerHourLimit().limit(
     user.id,
   );
   if (!withinUploadLimit) {

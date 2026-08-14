@@ -530,6 +530,41 @@ son correctas, esto es lo primero que hay que revisar, antes que la cuenta o la 
 **Verificar esto también al configurar las variables de entorno en Vercel** — es el mismo
 error si se copia mal ahí.
 
+🔴 **Trampa de Vercel "Sensitive" + lectura a nivel de módulo (confirmado en producción,
+corregido y verificado con `npm run build` local simulando el entorno sin las variables):**
+marcar una variable como **"Sensitive"** en Vercel (Project Settings → Environment Variables)
+hace que solo esté disponible **en tiempo de petición, no durante el build**. Si el código la
+lee en la **evaluación del módulo** — `const secret = requireEnv("X", process.env.X)` a nivel
+de archivo, fuera de cualquier función — el build falla con `Falta la variable de entorno X`
+aunque la variable exista en el proyecto de Vercel, porque el build la ve vacía. El síntoma es
+un stack trace tipo `at module evaluation (archivo.ts:N)`, que apunta al `import` que
+desencadenó la carga del módulo, no a dónde se usa la variable.
+
+**Regla:** toda variable **privada** (sin prefijo `NEXT_PUBLIC_`) se lee **dentro de la
+función que la usa**, nunca en el ámbito del módulo — así se resuelve en tiempo de petición,
+que es cuando de verdad hace falta y cuando Vercel ya la tiene disponible aunque esté marcada
+sensible. Aplica siempre, esté o no marcada como sensible hoy: nada impide que alguien la
+marque así después, y el patrón lazy no cuesta nada cuando no lo es. Las `NEXT_PUBLIC_*` son
+la excepción — Next.js las necesita en build para inyectarlas en el bundle del navegador, así
+que esas sí siguen leyéndose donde estén, a nivel de módulo si hace falta.
+
+Ejemplo del patrón, con memoización para no reconstruir el cliente en cada llamada
+(`src/lib/rateLimit.ts`, `src/lib/turnstile/verify.ts`):
+```ts
+let redis: Redis | undefined;
+function getRedis(): Redis {
+  if (!redis) {
+    redis = new Redis({
+      url: requireEnv("UPSTASH_REDIS_REST_URL", process.env.UPSTASH_REDIS_REST_URL),
+      token: requireEnv("UPSTASH_REDIS_REST_TOKEN", process.env.UPSTASH_REDIS_REST_TOKEN),
+    });
+  }
+  return redis;
+}
+```
+`src/lib/ipHash.ts` ya seguía este patrón desde el principio (`getSalt()` dentro de
+`hashIp()`) — fue la referencia para corregir los otros tres.
+
 ### 4.2 RLS y prevención de IDOR
 
 Activar RLS en las 4 tablas. Políticas base:

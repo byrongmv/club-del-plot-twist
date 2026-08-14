@@ -57,7 +57,7 @@ export async function submitRating(
 
     // Rate limiting (§3.7b, §4.4): 20/min por IP. Sin CAPTCHA aquí — uno
     // por voto sería insoportable; esto es lo que frena el abuso automatizado.
-    const { success: withinLimit } = await ratingsPerMinuteLimit.limit(ip);
+    const { success: withinLimit } = await ratingsPerMinuteLimit().limit(ip);
     if (!withinLimit) {
       return { error: RATE_LIMIT_MESSAGE };
     }
@@ -159,8 +159,8 @@ export async function submitComment(
     // Cloudflare, y protege el endpoint aunque el token sí sea válido.
     const [{ success: withinMinute }, { success: withinHour }] =
       await Promise.all([
-        commentsPerMinuteLimit.limit(ip),
-        commentsPerHourLimit.limit(ip),
+        commentsPerMinuteLimit().limit(ip),
+        commentsPerHourLimit().limit(ip),
       ]);
     if (!withinMinute || !withinHour) {
       return { error: RATE_LIMIT_MESSAGE };

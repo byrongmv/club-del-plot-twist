@@ -4,10 +4,15 @@ import { requireEnv } from "@/lib/env";
 // 🔴 server-only (§4.1): la secret key nunca debe llegar al bundle del
 // navegador. El import de "server-only" hace que el build falle de forma
 // ruidosa si algún día un componente cliente importa este archivo por error.
-const turnstileSecretKey = requireEnv(
-  "TURNSTILE_SECRET_KEY",
-  process.env.TURNSTILE_SECRET_KEY,
-);
+//
+// 🔴 Leída DENTRO de la función, no en el ámbito del módulo (§4.1): en
+// Vercel, una variable marcada "Sensitive" solo existe en tiempo de
+// petición, no durante el build. Leerla al evaluar el módulo (import time)
+// revienta el build con "Falta la variable de entorno" aunque la variable
+// sí exista en el proyecto de Vercel.
+function getTurnstileSecretKey(): string {
+  return requireEnv("TURNSTILE_SECRET_KEY", process.env.TURNSTILE_SECRET_KEY);
+}
 
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const VERIFY_TIMEOUT_MS = 8000;
@@ -34,7 +39,7 @@ export async function verifyTurnstileToken(
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        secret: turnstileSecretKey,
+        secret: getTurnstileSecretKey(),
         response: token,
         remoteip: ip,
       }),

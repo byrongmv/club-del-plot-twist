@@ -90,7 +90,7 @@ export async function updateReview(
       return { error: "Tu sesión expiró. Vuelve a entrar y reintenta." };
     }
     const { success: withinUploadLimit } =
-      await coverUploadPerHourLimit.limit(user.id);
+      await coverUploadPerHourLimit().limit(user.id);
     if (!withinUploadLimit) {
       return {
         error: "Subiste demasiadas portadas por ahora. Espera un poco y reintenta.",

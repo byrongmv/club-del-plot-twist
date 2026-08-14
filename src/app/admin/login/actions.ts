@@ -23,7 +23,7 @@ export async function login(
     // Rate limiting (§3.7b, §4.4): 5/min por IP. Mensaje distinto del
     // genérico de credenciales — esto no es sobre si la cuenta existe.
     const ip = await getClientIp();
-    const { success: withinLimit } = await loginPerMinuteLimit.limit(ip);
+    const { success: withinLimit } = await loginPerMinuteLimit().limit(ip);
     if (!withinLimit) {
       return {
         error: "Demasiados intentos. Espera un momento y vuelve a intentarlo.",
